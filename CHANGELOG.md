@@ -6,7 +6,6 @@ Every release of Lafz, newest first. The number in brackets is Android's `versio
 
 - Setup explains what the floating bubble's accessibility service does, and asks you to agree, before it opens Android's settings
 - Settings links to the privacy policy and the source code
-- Can be signed with an upload key, for Google Play
 
 ## 0.2.0 (2), 29 December 2026
 
