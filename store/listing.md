@@ -39,4 +39,7 @@ Lafz is free software under the GNU GPL, version 3. Speech recognition by tinyas
 
 - Data safety: no data collected, no data shared. (Everything is processed on the device; the app has no internet permission.)
 - Ads: no. Sign-in needed: no. Government, financial or health app: no. Target age: 18 and over.
-- Accessibility API: not an accessibility tool. Use: app functionality, for the optional floating bubble. The consent page is in setup, "Turn on the bubble". Video for the review: https://lafz.arivna.com/bubble-demo.mp4 (consent page, turning the service on, talking into a chat).
+- Accessibility API: not an accessibility tool. Use: app functionality, for the optional floating bubble. The consent page is in setup, "Turn on the bubble". Video for the review: https://lafz.arivna.com/bubble-demo.mp4 (opening the app, the consent page, saying no, coming back, saying yes, talking into a chat).
+- Content rating: "All Other App Types", every answer No. Rated for everyone (3+).
+- Automatic protection (Protected with Play): off, because tinyasr's licence allows no restrictions beyond what the platform requires.
+- Testers join at https://play.google.com/apps/testing/app.lafz (works once Google has approved the first closed test).
