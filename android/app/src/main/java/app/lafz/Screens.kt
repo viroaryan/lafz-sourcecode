@@ -349,10 +349,9 @@ private fun SettingsScreen(a: MainActivity, onSetup: () -> Unit) {
         }
         T("Lafz ${a.packageManager.getPackageInfo(a.packageName, 0).versionName}. Speech recognition by tinyasr, silence detection by Silero, translation models by Mozilla, letters by Ek Type and Rosetta, word lists from Dakshina, Aksharantar, AOSP, OpenSubtitles and Tatoeba. Free software under the GNU GPL, version 3.", Type.Small, c.soft)
         Row(Modifier.offset(x = (-12).dp)) {
-            val home = "https://github.com/viroaryan/lafz-sourcecode"
             fun open(link: String) { runCatching { a.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) } }
-            Quiet("Privacy policy") { open("$home/blob/main/PRIVACY.md") }
-            Quiet("Source code") { open(home) }
+            Quiet("Privacy policy") { open("https://lafz.arivna.com/privacy") }
+            Quiet("Source code") { open("https://github.com/viroaryan/lafz-sourcecode") }
         }
     }
 }
