@@ -1,0 +1,13 @@
+[package]
+name = "lafz-core"
+version = "0.2.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+tinyasr = { path = "../vendor/tinyasr" }
+hound = "3.5"
+serde = { version = "1", features = ["derive"] }
+unicode-normalization = "0.1"
+
+[dev-dependencies]

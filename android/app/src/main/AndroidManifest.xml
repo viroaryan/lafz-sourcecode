@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No INTERNET permission: Lafz can't send anything anywhere, and anyone can check that. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-feature android:name="android.hardware.microphone" android:required="true" />
+    <application
+        android:name=".Lafz"
+        android:allowBackup="false"
+        android:icon="@mipmap/icon"
+        android:label="Lafz"
+        android:supportsRtl="true"
+        android:theme="@style/Lafz">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".Keyboard"
+            android:exported="true"
+            android:label="Lafz"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/keyboard" />
+        </service>
+        <!-- the leaf beside other keyboards; off until the user turns it on in the phone's accessibility settings -->
+        <service
+            android:name=".Bubble"
+            android:exported="false"
+            android:label="Lafz bubble"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/bubble" />
+        </service>
+    </application>
+</manifest>

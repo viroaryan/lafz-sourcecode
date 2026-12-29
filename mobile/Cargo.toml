@@ -1,0 +1,16 @@
+[package]
+name = "lafz-mobile"
+version = "0.2.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The Lafz engine for the Android app"
+
+[lib]
+name = "lafz"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+lafz-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

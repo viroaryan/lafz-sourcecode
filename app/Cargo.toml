@@ -1,0 +1,26 @@
+[package]
+name = "lafz"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Private voice typing for Hindi, English and Hinglish"
+
+[features]
+# speak a WAV file into the app instead of the microphone, for testing
+test-mic = ["dep:hound"]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+anthropic = "0.5.0"
+cpal = "0.18.2"
+hound = { version = "3", optional = true }
+lafz-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.13.1", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-single-instance = "2.5.5"
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_Security_Credentials", "Win32_Media_Audio"] }

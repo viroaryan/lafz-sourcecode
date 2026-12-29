@@ -1,0 +1,7 @@
+<resources>
+    <color name="paper">#FBF7EA</color>
+    <style name="Lafz" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">#3E7B4F</item>
+    </style>
+</resources>

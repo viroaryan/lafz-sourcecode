@@ -1,0 +1,13 @@
+[workspace]
+members = ["core", "app", "mobile"]
+exclude = ["vendor"]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+
+[profile.dev.package.tinyasr]
+opt-level = 3

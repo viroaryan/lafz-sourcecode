@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Lafz</title>
+<link rel="stylesheet" href="style.css">
+<div class="bar" data-tauri-drag-region>
+  <button id="min" aria-label="Minimize"><svg width="11" height="11"><path d="M0 5.5h11" stroke="currentColor"/></svg></button>
+  <button id="max" aria-label="Maximize"><svg width="11" height="11" fill="none"><rect x=".5" y=".5" width="10" height="10" rx="1.5" stroke="currentColor"/></svg></button>
+  <button id="close" aria-label="Close"><svg width="11" height="11"><path d="M.5.5l10 10M10.5.5l-10 10" stroke="currentColor"/></svg></button>
+</div>
+<div class="shell">
+  <nav aria-label="Sections">
+    <div class="mark" data-tauri-drag-region>
+      <svg viewBox="12 15 40 34" aria-hidden="true"><g stroke-linecap="round" stroke-width="5.4" stroke="currentColor"><path d="M20 20v9M28 20v24M44 20v6"/><path d="M36 20v17" stroke="var(--rani)"/><path d="M14.700 18h34.600"/></g></svg>
+      Lafz
+    </div>
+    <button data-page="home">Home</button>
+    <button data-page="words">Dictionary</button>
+    <button data-page="snippets">Snippets</button>
+    <button data-page="tone">Tone</button>
+    <button data-page="settings">Settings</button>
+    <div class="foot" id="foot"></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<div id="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</html>
