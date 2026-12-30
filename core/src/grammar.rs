@@ -76,7 +76,7 @@ pub fn english(ts: &mut Vec<Tok>) {
             }
         } else if has(&["have", "has", "had", "haven't", "hasn't", "hadn't", "i've", "you've", "we've", "they've"], &prev) && DONE.iter().any(|x| x.0 == k) {
             set(DONE.iter().find(|x| x.0 == k).unwrap().1);
-        } else if has(&["he", "she", "it"], &prev) && VERBS.contains(&k.as_str()) && !(1..=5).any(|b| i > b && ts[i - 1 - b..i - 1].iter().all(|t| !t.ends()) && has(&["did", "didn't", "does", "doesn't", "will", "won't", "would", "can", "could", "should", "shall", "must", "may", "might", "let", "make", "made", "makes", "help", "helped", "see", "saw", "watch", "watched", "hear", "heard", "suggest", "recommend", "insist", "and", "or", "if", "have", "had"], &ts[i - 1 - b].key())) {
+        } else if has(&["he", "she", "it"], &prev) && !(prev == "it" && has(&["what's", "what"], &prev2)) && VERBS.contains(&k.as_str()) && !(1..=5).any(|b| i > b && ts[i - 1 - b..i - 1].iter().all(|t| !t.ends()) && has(&["did", "didn't", "does", "doesn't", "will", "won't", "would", "can", "could", "should", "shall", "must", "may", "might", "let", "make", "made", "makes", "help", "helped", "see", "saw", "watch", "watched", "hear", "heard", "suggest", "recommend", "insist", "and", "or", "if", "have", "had"], &ts[i - 1 - b].key())) {
             fixed = Some(more(&k));
         } else if k == "its" && (next.ends_with("ing") && next.len() > 4 && !has(&["building", "meaning", "meeting", "timing", "rating", "opening", "ending", "beginning", "wing", "setting", "pricing", "funding", "thing"], &next) || has(&["a", "the", "an", "not", "been", "very", "too", "so", "ok", "okay", "fine", "good", "great", "important", "urgent", "because", "just", "really", "my", "your", "our", "me", "you", "possible", "going", "about", "hot", "cold", "late"], &next)) {
             set("it's");
@@ -100,7 +100,7 @@ pub fn english(ts: &mut Vec<Tok>) {
             set("many");
         } else if k == "to" && i > 1 && ts[i - 1].key().starts_with(|c: char| c.is_ascii_digit()) && prev2 == "between" {
             set("and");
-        } else if COUNTED.contains(&k.as_str()) && !has(&["old", "long", "ago", "plan", "gap", "time"], &next) && !(next == "old") && (many(&prev) || i > 1 && has(&["my", "our", "your", "his", "her", "their", "the"], &prev) && i > 2 && prev2 == "of" && has(&["one", "some", "many", "few"], &ts[i - 3].key())) {
+        } else if COUNTED.contains(&k.as_str()) && i > 0 && ts[i - 1].post.is_empty() && !has(&["number", "step", "point"], &prev2) && !has(&["old", "long", "ago", "plan", "gap", "time"], &next) && !(next == "old") && (many(&prev) || i > 1 && has(&["my", "our", "your", "his", "her", "their", "the"], &prev) && i > 2 && prev2 == "of" && has(&["one", "some", "many", "few"], &ts[i - 3].key())) {
             fixed = Some(more(&k));
         } else if k == "since" && next.bytes().next().is_some_and(|b| b.is_ascii_digit()) && ts.get(i + 2).is_some_and(|t| has(&["years", "months", "days", "weeks", "hours", "minutes", "year", "month", "week"], &t.key())) && !ts.get(i + 3).is_some_and(|t| t.key() == "ago") {
             set("for");
@@ -160,10 +160,10 @@ pub fn english(ts: &mut Vec<Tok>) {
     for i in 1..ts.len() {
         let (k, next) = (ts[i - 1].key(), ts[i].key());
         let be = has(&["am", "is", "are", "i'm", "he's", "she's", "it's", "we're", "you're", "they're"], &k);
-        if !be || !next.ends_with("ing") || next.len() < 5 || !ts[i - 1].post.is_empty() {
+        if !be || next == "going" && ts.get(i + 1).is_some_and(|t| t.key() == "to") || !next.ends_with("ing") || next.len() < 5 || !ts[i - 1].post.is_empty() {
             continue;
         }
-        let end = (i..ts.len()).find(|j| ts[*j].pauses()).unwrap_or(ts.len() - 1);
+        let end = (i..ts.len()).find(|j| ts[*j].pauses() || *j > i && has(&["that", "who", "which", "because", "if", "when", "can't", "will"], &ts[*j].key())).unwrap_or(ts.len() - 1);
         let long = (i + 1..end).any(|j| has(&["for", "since"], &ts[j].key()) && (ts.get(j + 2).filter(|_| j + 2 <= end).is_some_and(|t| UNITS.contains(&t.key().as_str())) && (many(&ts[j + 1].key()) || has(&["a", "an", "one", "1", "the", "last"], &ts[j + 1].key()) && !(has(&["a", "one"], &ts[j + 1].key()) && has(&["day", "while"], &ts[j + 2].key()))) || ts[j].key() == "since" && has(&["morning", "yesterday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "last"], &ts[j + 1].key())));
         if long {
             let w = match k.as_str() { "am" | "are" => "have been", "is" => "has been", "i'm" => "I've been", "we're" => "we've been", "you're" => "you've been", "they're" => "they've been", "he's" => "he's been", "she's" => "she's been", _ => "it's been" };
@@ -258,7 +258,7 @@ pub fn hindi(ts: &mut [Tok]) {
             let me = ts[a..i].iter().rposition(|t| t.key() == "मैं").filter(|p| ts[a + p..i].iter().all(|t| t.post.is_empty()) && !ts[a + p + 1..i].iter().any(|t| matches!(t.key().as_str(), "जो" | "कि" | "वो" | "वह" | "यह" | "ये" | "और" | "तो" | "जब")));
             let mine = me.is_some() && (matches!(prev.as_str(), "रहा" | "रही" | "गया" | "गई" | "चुका" | "चुकी") || (prev.ends_with("ता") || prev.ends_with("ती")) && prev.chars().count() > 2);
             if mine { ts[i].core = "हूँ".into() } else if many { ts[i].core = "हैं".into() }
-        } else if matches!(k.as_str(), "हो" | "हैं" | "है") && matches!(prev.as_str(), "कैसे" | "कैसी" | "कैसा") && ts[i].post.is_empty() && !next.is_empty() && !matches!(next.as_str(), "जो" | "कि" | "तो" | "और" | "या" | "ना" | "न" | "यह" | "ये" | "जी" | "आप" | "तुम" | "भाई" | "यार") {
+        } else if matches!(k.as_str(), "हो" | "हैं" | "है") && matches!(prev.as_str(), "कैसे" | "कैसी" | "कैसा") && ts[i].post.is_empty() && !next.is_empty() && !matches!(next.as_str(), "जो" | "कि" | "तो" | "और" | "या" | "ना" | "न" | "यह" | "ये" | "जी" | "आप" | "तुम" | "भाई" | "यार" | "सकता" | "सकती" | "सकते" | "गया" | "गई" | "गए" | "रहा" | "रही" | "रहे" | "जाता" | "पाया" | "पाएगा") {
             // "how are you all well": two sentences
             ts[i].post = "?".into();
         }
@@ -281,6 +281,9 @@ fn vowel_sound(w: &str) -> Option<bool> {
     if !f.is_ascii_alphabetic() {
         return None;
     }
+    if w.contains('.') && w.chars().all(|c| c.is_ascii_uppercase() || c == '.') {
+        return Some("AEFHILMNORSX".contains(w.chars().next()?));
+    }
     if w.len() <= 4 && w.len() > 1 && w.chars().all(|c| c.is_ascii_uppercase()) {
         return Some("AEFHILMNORSX".contains(w.chars().next()?) && !matches!(w, "NASA" | "RAM" | "SIM" | "LAN" | "SAP" | "NEET" | "SAAS"));
     }
@@ -294,14 +297,16 @@ fn vowel_sound(w: &str) -> Option<bool> {
 }
 
 pub fn proper_nouns(ts: &mut [Tok]) {
+    let mut last = String::new();
     for t in ts {
+        let before = std::mem::replace(&mut last, t.key());
         if !t.core.is_ascii() || t.core.contains(['@', '/']) {
             continue;
         }
         let k = t.key();
         let (stem, tail) = k.strip_suffix("'s").map_or((k.as_str(), ""), |s| (s, "'s"));
         // these are plain words more often than names
-        if has(&["it", "us", "pan", "git", "ram", "excel", "surat", "ac", "notion", "ola", "react", "harsh", "karan", "slack", "flutter", "windows", "tv"], stem) && !t.core.chars().take(stem.len()).all(char::is_uppercase) {
+        if has(&["it", "us", "pan", "git", "ram", "excel", "surat", "ac", "notion", "ola", "react", "harsh", "karan", "slack", "flutter", "windows", "tv"], stem) && !t.core.chars().take(stem.len()).all(char::is_uppercase) || has(&["zoom", "outlook"], stem) && !has(&["on", "via", "in", "through", "over"], &before) && !t.core.chars().take(stem.len()).all(char::is_uppercase) {
             continue;
         }
         if has(&["march", "may"], stem) {
@@ -348,7 +353,7 @@ pub fn commas(ts: &mut [Tok]) {
                 "तो" => cond && n >= 2,
                 "but" => n >= 2 && has(PRON, &next),
                 "so" => n >= 3 && has(PRON, &next) && next != "that",
-                "and" => n >= 5 && has(&["i", "we", "he", "she", "they"], &next) && ts.len() - i > 3,
+                "and" => n >= 5 && has(&["i", "we", "he", "she", "they"], &next) && ts.len() - i > 3 && !ts[i - 1].core.starts_with(|c: char| c.is_ascii_uppercase()),
                 _ => false,
             }
         };
@@ -366,7 +371,7 @@ pub fn commas(ts: &mut [Tok]) {
         let first = i == 0 || ts[i - 1].ends();
         let opener = match k.as_str() {
             "actually" | "basically" | "honestly" | "however" | "meanwhile" | "therefore" | "unfortunately" | "fortunately" | "anyway" | "yes" | "okay" | "ok" | "bro" => true,
-            "यार" | "नमस्ते" | "नमस्कार" | "हां" | "हेलो" | "हैलो" | "अच्छा" | "ब्रो" | "एक्चुअली" => next != "है" && next != "हुआ" && next != "जी",
+            "यार" | "नमस्ते" | "नमस्कार" | "हां" | "हेलो" | "हैलो" | "अच्छा" | "ब्रो" | "एक्चुअली" => !matches!(next.as_str(), "है" | "हुआ" | "जी" | "सुनो" | "यार" | "भाई" | "सर"),
             _ => false,
         };
         if first && opener && !last && ts[i].post.is_empty() && ts.len() - i > 3 {
@@ -390,7 +395,10 @@ fn asks_en(s: &[Tok]) -> bool {
         }
         let (a, b) = (k[0].as_str(), k[1].as_str());
         let subj = |w: &str| if has(&["do", "have", "don't", "haven't"], a) { has(&["i", "you", "we", "they"], w) } else { has(SUBJ, w) };
-        if has(AUX, a) && subj(b) && k.len() > 2 {
+        // "You, sir, are the …", "rarely, if ever, do they …", "Had she known it, she would …" ask nothing
+        let tells = start > 0 && (has(&["is", "are", "was", "were", "have", "has", "had"], a) && has(&["the", "my", "our", "his", "her", "their"], b) || s[..start].iter().any(|t| has(&["rarely", "never", "seldom", "neither", "nor", "only"], &t.key())))
+            || a == "had" && k.iter().any(|w| has(&["would", "wouldn't", "could", "might"], w)) || a == "would" && b == "that";
+        if has(AUX, a) && subj(b) && k.len() > 2 && !tells {
             return true;
         }
         // "..., which is higher than..." describes; only an opening which / who / when asks
@@ -411,14 +419,19 @@ fn asks_en(s: &[Tok]) -> bool {
     n > 2 && has(&["isn't", "aren't", "don't", "doesn't", "won't", "didn't", "can't"], &s[n - 2].key()) && has(&["it", "you", "we", "they", "he", "she"], &s[n - 1].key())
 }
 
-fn asks_hi(s: &[Tok]) -> bool {
+pub fn asks_hi(s: &[Tok]) -> bool {
     let k: Vec<String> = s.iter().map(|t| t.key()).collect();
     if k.len() >= 2 && matches!((k[k.len() - 2].as_str(), k[k.len() - 1].as_str()), ("है" | "हैं", "ना" | "न")) {
         return true;
     }
     let Some(p) = k.iter().position(|w| has(ASK, w)) else { return false };
+    // "वह कहाँ गया मुझे पता नहीं", "जेब में क्या है दिखाओ": the end tells that it is no question
+    let n = k.len();
+    if p > 0 && p + 3 < n && (has(&["पता", "मालूम"], &k[n - 2]) && has(&["है", "नहीं"], &k[n - 1]) || has(&["दिखाओ", "बताओ", "बताइए", "दिखाइए"], &k[n - 1])) {
+        return false;
+    }
     // पता नहीं कब..., मुझे मालूम है कि कौन..., he told me how: a question inside a statement
-    let told = k[..p].iter().any(|w| has(&["पता", "मालूम", "समझ", "देखते", "देखो", "देखना", "जानता", "जानते", "जानती", "बताया", "बताऊंगा", "बताऊंगी", "सोच", "जो", "जैसे"], w)) && !k[..p].iter().any(|w| w == "तुम्हें" || w == "आपको");
+    let told = k[..p].iter().any(|w| has(&["पता", "मालूम", "समझ", "देखते", "देखो", "देखना", "समझता", "समझती", "समझते", "जानता", "जानते", "जानती", "बताया", "बताऊंगा", "बताऊंगी", "सोच", "जो", "जैसे"], w)) && !k[..p].iter().any(|w| w == "तुम्हें" || w == "आपको");
     let any = matches!((k[p].as_str(), k.get(p + 1).map(|s| s.as_str())), ("कैसे", Some("भी")) | ("क्या", Some("बात")) | ("कब", Some("का" | "से")) | ("कितना" | "कितनी", Some("अच्छा" | "सुंदर" | "अच्छी")));
     !told && !any
 }

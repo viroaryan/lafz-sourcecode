@@ -5,6 +5,7 @@ use crate::audio::Lift;
 use crate::format::Script;
 use crate::token::is_dev;
 use std::path::Path;
+use std::time::{Duration, Instant};
 use tinyasr::{lid, Models, Transcription, Vad, VadState};
 
 pub struct Engine {
@@ -20,6 +21,15 @@ pub struct Heard {
     /// "hi" or "en": the model whose words these are.
     pub lang: &'static str,
     pub seconds: f32,
+}
+
+/// A look at a dictation that goes on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Glance {
+    /// Sentences that are over.
+    pub done: String,
+    /// The words after them, still open to change.
+    pub open: String,
 }
 
 impl Engine {
@@ -63,6 +73,7 @@ impl Engine {
             lift: Lift::default(),
             ear: Ear::default(),
             early: None,
+            peek: Peek::default(),
         })
     }
 }
@@ -98,6 +109,21 @@ pub struct Dictation<'e> {
     ear: Ear,
     /// What the dictation is if nothing more is said.
     early: Option<Heard>,
+    peek: Peek,
+}
+
+/// What the looks before this one found.
+#[derive(Clone, Default)]
+struct Peek {
+    /// Samples there were at the last look.
+    at: usize,
+    /// Not before this: on a slow phone the looks must not hold up the listening.
+    next: Option<Instant>,
+    english: bool,
+    /// Samples of `head` the language was last told from.
+    told: usize,
+    /// The pause was shown.
+    paused: bool,
 }
 
 /// Listens for pauses, right at the microphone.
@@ -137,6 +163,37 @@ impl Dictation<'_> {
         if paused && self.ear.quiet.is_some_and(|q| q >= PAUSE) {
             self.early = Some(self.clone().end());
         }
+    }
+
+    /// The words so far, for showing while the user talks; None when there is nothing new, or it is too soon. In a
+    /// pause it is what the text will be, in between a quick guess. Takes about a third of the time at most.
+    pub fn glance(&mut self) -> Option<Glance> {
+        const SEC: usize = 16_000;
+        if let Some(h) = &self.early {
+            self.peek.english = h.lang == "en";
+            self.peek.at = self.n;
+            return (!std::mem::replace(&mut self.peek.paused, true)).then(|| Glance { done: h.text.clone(), open: String::new() });
+        }
+        self.peek.paused = false;
+        if self.n < self.peek.at + SEC * 2 / 5 || self.ear.quiet.is_none_or(|q| q > PAUSE) || self.peek.next.is_some_and(|t| Instant::now() < t) {
+            return None;
+        }
+        let t = Instant::now();
+        self.peek.at = self.n;
+        if self.hi.is_some() && self.en.is_some() && self.head.len() >= SEC && self.head.len() >= self.peek.told * 2 {
+            self.peek.told = self.head.len();
+            self.peek.english = self.engine.lid.detect(&self.head, &["hi", "en"]).is_some_and(|(l, p)| l == "en" && p >= 0.6);
+        }
+        let p = if self.peek.english && self.en.is_some() || self.hi.is_none() { self.en.as_mut() } else { self.hi.as_mut() }?;
+        let mut open = p.t.glance();
+        // the last word is a guess until it has been said to its end
+        if self.ear.quiet.is_some_and(|q| q < 2) {
+            open.pop();
+        }
+        let open = open.join(" ");
+        let done = p.words.clone();
+        self.peek.next = Some(Instant::now() + (t.elapsed() * 2).max(Duration::from_millis(150)));
+        (!open.is_empty() || !done.is_empty()).then_some(Glance { done, open })
     }
 
     fn hear(&mut self, pcm: &[f32]) {

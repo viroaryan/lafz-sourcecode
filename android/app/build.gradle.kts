@@ -13,8 +13,8 @@ android {
         applicationId = "app.lafz"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
     }
     // the store's upload key: android/upload.properties (never in git) with file, alias and password
     val upload = rootProject.file("upload.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use(::load) } }

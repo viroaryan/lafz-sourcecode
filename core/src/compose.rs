@@ -4,14 +4,16 @@ use crate::token::*;
 use crate::translate::Model;
 use crate::{devanagari, grammar, translit};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
-/// The two translation models, read when they are first needed.
-pub struct Translator { dir: PathBuf, hien: OnceLock<Option<Model>>, enhi: OnceLock<Option<Model>> }
+/// The two translation models, read when they are first needed; and the last sentences they did, which come again and
+/// again while a dictation grows.
+pub struct Translator { dir: PathBuf, hien: OnceLock<Option<Model>>, enhi: OnceLock<Option<Model>>, last: Mutex<HashMap<String, String>> }
 
 impl Translator {
     pub fn new(dir: &Path) -> Translator {
-        Translator { dir: dir.into(), hien: OnceLock::new(), enhi: OnceLock::new() }
+        Translator { dir: dir.into(), hien: OnceLock::new(), enhi: OnceLock::new(), last: Mutex::default() }
     }
     fn one<'a>(&self, at: &'a OnceLock<Option<Model>>, name: &str) -> Option<&'a Model> {
         at.get_or_init(|| Model::load(&self.dir.join(format!("{name}.bin")), &self.dir.join(format!("{name}.spm"))).ok()).as_ref()
@@ -23,16 +25,33 @@ impl Translator {
             Script::Auto => {}
         }
     }
+    /// Whether a translation can start at once.
+    fn is_warm(&self, to: Script) -> bool {
+        match to { Script::English => self.hien.get().is_some(), Script::Hindi | Script::Hinglish => self.enhi.get().is_some(), Script::Auto => true }
+    }
+    fn sentence(&self, m: &Model, s: &str) -> String {
+        if let Some(t) = self.last.lock().ok().and_then(|l| l.get(s).cloned()) {
+            return t;
+        }
+        let t = m.sentence(s);
+        if let Ok(mut l) = self.last.lock() {
+            if l.len() > 60 {
+                l.clear();
+            }
+            l.insert(s.to_string(), t.clone());
+        }
+        t
+    }
     /// Devanagari (English words may stand in it) to English.
     fn english(&self, s: &str) -> Option<String> {
         Some(aside(s, |s| {
-            let e = self.one(&self.hien, "hien")?.sentence(&money(s, "रुपये"));
+            let e = self.sentence(self.one(&self.hien, "hien")?, &money(s, "रुपये"));
             // काम is work to do; the model takes it for employment
             Some(if s.contains("काम है") || s.contains("काम था") { e.replace("have a job", "have some work").replace("had a job", "had some work") } else { e })
         })?.join(""))
     }
     fn hindi(&self, s: &str) -> Option<String> {
-        Some(aside(s, |s| Some(self.one(&self.enhi, "enhi")?.sentence(&money(s, "rupees"))))?.join(""))
+        Some(aside(s, |s| Some(self.sentence(self.one(&self.enhi, "enhi")?, &money(s, "rupees"))))?.join(""))
     }
 }
 
@@ -108,6 +127,29 @@ pub fn dictation(raw: &str, o: &Options, tr: &Translator) -> Written {
         _ => {}
     }
     format(raw, o)
+}
+
+/// How a dictation that goes on reads by now: `done` as it will be written, `open` as it is heard.
+pub fn live(done: &str, open: &str, o: &Options, tr: &Translator) -> String {
+    let all = [done, open].join(" ");
+    let ts = parse(&all);
+    let dev = ts.iter().any(|t| t.is_dev());
+    let turned = match o.script { Script::English => dev, Script::Hindi => !dev, _ => false };
+    // a sentence that is still being said has no end yet
+    let open_end = |t: String| if open.is_empty() { t } else { t.trim_end_matches(ENDS).trim_end_matches([',', ';', ':']).to_string() };
+    if !turned {
+        return open_end(format(&all, o).text);
+    }
+    let heard = Options { script: Script::Auto, ..plain(Script::Auto, o) };
+    if done.is_empty() || !tr.is_warm(o.script) {
+        return open_end(format(&all, &heard).text);
+    }
+    let mut t = dictation(done, o, tr).text;
+    if !open.is_empty() {
+        t.push(' ');
+        t.push_str(&open_end(format(open, &heard).text));
+    }
+    t
 }
 
 fn hindi(t: &str, o: &Options) -> String {

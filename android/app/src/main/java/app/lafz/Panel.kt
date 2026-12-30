@@ -2,11 +2,9 @@ package app.lafz
 
 import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
@@ -26,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -40,7 +40,9 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private val STRIP = 46.dp
+private val STRIP = 48.dp
 
 /** Everything of the keyboard but the keys themselves; those lie over it (see [KeysView]). */
 @Composable
@@ -66,7 +68,7 @@ fun Panel(k: Keyboard) {
     val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val foot = if (bar > 0.dp) maxOf(bar, 44.dp) else 6.dp
     val flat = LocalConfiguration.current.screenHeightDp < 480
-    val high = STRIP + (if (flat) 40.dp else if (s.numberRow) 50.dp else 54.dp) * (if (s.numberRow && !flat) 5 else 4)
+    val high = STRIP + (if (flat) 40.dp else (s.height.row - if (s.numberRow) 6 else 0).dp) * (if (s.numberRow && !flat) 5 else 4)
     val px = LocalDensity.current
     // read here, so that a change of any of them draws the keys again
     listOf(k.page, k.typist.shift, k.typist.own, k.action, k.secret, k.mode, s)
@@ -85,7 +87,9 @@ fun Panel(k: Keyboard) {
 @Composable
 private fun Strip(k: Keyboard, s: Settings) {
     val c = LocalInk.current
-    val phase by k.lafz.speech.phase.collectAsPhase()
+    val all by k.lafz.speech.phase.collectAsPhase()
+    val phase = if (k.mine) all else Phase.Idle
+    val live by k.lafz.speech.live.collectAsState()
     var leaving by remember { mutableStateOf(false) }
     val o = k.typist.offer
     val tools = k.tray == Tray.Tools || k.tray == Tray.None && k.typist.blank && !k.secret
@@ -106,20 +110,26 @@ private fun Strip(k: Keyboard, s: Settings) {
         AnimatedContent(show, Modifier.weight(1f), { fadeIn(tween(130)) togetherWith fadeOut(tween(70)) }, contentAlignment = Alignment.CenterStart, label = "strip") { w ->
             Row(Modifier.fillMaxWidth().height(STRIP).semantics { if (w < 3) liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
                 when (w) {
-                    0 -> if (leaving) T("Let go to throw it away", Type.Small, c.clay, Modifier.padding(start = 8.dp)) else Waves(phase, k.lafz.speech.levels, Modifier.weight(1f).height(32.dp).padding(horizontal = 8.dp), 7.dp)
+                    0 -> if (leaving) T("Let go to throw it away", Type.Small, c.clay, Modifier.padding(start = 8.dp)) else {
+                        Waves(phase, k.lafz.speech.levels, (if (live.isEmpty()) Modifier.weight(1f) else Modifier.width(54.dp)).height(32.dp).padding(horizontal = 8.dp), 7.dp)
+                        if (live.isNotEmpty()) Live(live, Type.Small, Modifier.weight(1f).heightIn(max = 42.dp).padding(end = 6.dp))
+                    }
                     1 -> { Busy(); T(k.working ?: "", Type.Small, c.soft, Modifier.padding(start = 10.dp)) }
                     2 -> k.note?.let { n ->
                         T(n.text, Type.Small, c.soft, Modifier.padding(start = 8.dp).weight(1f, false), lines = 2)
                         if (n.button != null) Quiet(n.button, color = c.accent, onClick = n.act)
                     }
-                    3 -> for ((id, name) in SCRIPTS.drop(1)) Box(Modifier.weight(1f).padding(horizontal = 3.dp).press("Translate to $name") { k.convert(id) }.fillMaxWidth().height(36.dp).clip(leafy(16.dp)).background(c.leaf), Alignment.Center) { T(name, Type.Strong, OnLeaf, lines = 1) }
+                    3 -> for ((id, name) in SCRIPTS.drop(1)) Box(Modifier.weight(1f).padding(horizontal = 3.dp).press("Translate to $name") { k.convert(id) }.fillMaxWidth().height(36.dp).clip(CircleShape).background(c.leaf), Alignment.Center) { T(name, Type.Strong, OnLeaf, lines = 1) }
                     4 -> Tools(k)
                     5 -> Words(k, o)
                     6 -> T("Lafz never remembers passwords", Type.Small, c.soft, Modifier.padding(start = 8.dp))
                 }
             }
         }
-        if (!k.secret) Talk(k.lafz.speech, k::begin, { leaving = it }, Modifier.padding(start = 2.dp), leaf = 36.dp, room = 46.dp, onTap = k::visitVoice)
+        if (!k.secret) Box(Modifier.padding(horizontal = 2.dp), Alignment.Center) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(c.key))
+            Talk(k.lafz.speech, k::begin, { leaving = it }, leaf = 28.dp, room = 46.dp, onTap = k::visitVoice)
+        }
     }
 }
 
@@ -132,7 +142,7 @@ private fun RowScope.Words(k: Keyboard, o: Offer) {
         if (i > 0) Box(Modifier.size(1.dp, 20.dp).background(c.rule))
         val best = w == o.list[0] && o.word.isNotEmpty()
         Box(Modifier.weight(1f).press { k.typist.pick(w) }.fillMaxHeight().padding(horizontal = 4.dp), Alignment.Center) {
-            T(w, if (best) Type.Strong else Type.Body, if (best && o.replace) c.accent else c.ink, lines = 1, align = TextAlign.Center)
+            BasicText(w, style = Type.Word.style(if (best && o.replace) c.accent else c.ink, TextAlign.Center).copy(fontWeight = if (best) FontWeight.Medium else FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -144,16 +154,16 @@ private fun Tools(k: Keyboard) {
         Tool(Mark.Translate, "Translate", true) { k.tray = Tray.Translate }
         Tool(Mark.Fix, "Fix", true) { k.convert("auto") }
         Tool(Mark.Paste, "Paste") { k.menu(android.R.id.paste) }
+        Tool(Mark.Gear, "Settings") { k.settings() }
         Tool(Mark.All, "Select all") { k.menu(android.R.id.selectAll) }
         Tool(Mark.Copy, "Copy") { k.menu(android.R.id.copy) }
-        Tool(Mark.Gear, "Settings") { k.settings() }
     }
 }
 @Composable
 private fun Tool(m: Mark, name: String, named: Boolean = false, onClick: () -> Unit) {
     val c = LocalInk.current
     if (!named) Box(Modifier.press(name, onClick = onClick).size(42.dp), Alignment.Center) { Icon(m, c.ink, 22.dp) }
-    else Row(Modifier.press(name, onClick = onClick).height(36.dp).clip(leafy(16.dp)).background(c.fn).padding(start = 10.dp, end = 13.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { Icon(m, c.ink, 19.dp); T(name, Type.Strong, c.ink, lines = 1) }
+    else Row(Modifier.press(name, onClick = onClick).height(36.dp).clip(CircleShape).background(c.fn).padding(start = 10.dp, end = 13.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Icon(m, c.ink, 18.dp); T(name, Type.Small, c.ink, lines = 1) }
 }
 
 /** A small leaf that breathes while a text is worked on. */
@@ -170,67 +180,77 @@ private fun Busy() {
 @Composable
 private fun VoicePanel(k: Keyboard, s: Settings, flat: Boolean) {
     val c = LocalInk.current
-    val phase by k.lafz.speech.phase.collectAsPhase()
+    val all by k.lafz.speech.phase.collectAsPhase()
+    val phase = if (k.mine) all else Phase.Idle
+    val live by k.lafz.speech.live.collectAsState()
     var leaving by remember { mutableStateOf(false) }
     val stop = if (s.script == "hindi") "।" else "."
-    val top: @Composable () -> Unit = {
-        AnimatedContent(phase == Phase.Idle, Modifier.fillMaxWidth().height(STRIP), { (fadeIn(tween(160)) + scaleIn(tween(200), .97f)) togetherWith fadeOut(tween(80)) }, contentAlignment = Alignment.Center, label = "top") { idle ->
-            if (idle) Scripts(s.script, { v -> k.lafz.store.change { it.copy(script = v) } }, Modifier.fillMaxWidth()) else Waves(phase, k.lafz.speech.levels, Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 6.dp))
-        }
-    }
-    val hint: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth().height(26.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center, Alignment.CenterVertically) {
-            val n = k.note
-            when (val p = phase) {
-                is Phase.Listening -> T(if (leaving) "Let go to throw it away" else if (p.byItself) "Tap the leaf to finish" else "Let go to finish, slide left to cancel", Type.Small, if (leaving) c.clay else c.soft)
-                Phase.Writing -> T("Writing", Type.Small, c.soft)
-                Phase.Idle -> if (n != null) {
-                    T(n.text, Type.Small, c.soft, Modifier.weight(1f, false), lines = 1)
-                    if (n.button != null) Box(Modifier.press(onClick = n.act).padding(horizontal = 12.dp)) { T(n.button, Type.Strong, c.accent) }
-                } else T(when (s.script) { "english" -> "Speak any language, it is written in English"; "hindi" -> "Speak any language, it is written in हिन्दी"; "hinglish" -> "Hindi is written in English letters"; else -> "Hold to talk, or tap for hands-free" }, Type.Small, c.soft)
+    val head: @Composable (Modifier) -> Unit = { m ->
+        AnimatedContent(phase == Phase.Idle, m.fillMaxWidth(), { fadeIn(tween(160)) togetherWith fadeOut(tween(80)) }, contentAlignment = Alignment.TopCenter, label = "head") { idle ->
+            if (idle) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Scripts(s.script, { v -> k.lafz.store.change { it.copy(script = v) } }, Modifier.fillMaxWidth().padding(top = 4.dp))
+                Row(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.Center, Alignment.CenterVertically) {
+                    val n = k.note
+                    if (n != null) {
+                        T(n.text, Type.Small, c.soft, Modifier.weight(1f, false), lines = 2)
+                        if (n.button != null) Box(Modifier.press(onClick = n.act).padding(horizontal = 12.dp, vertical = 8.dp)) { T(n.button, Type.Strong, c.accent) }
+                    } else T(when (s.script) { "english" -> "Speak any language, it is written in English"; "hindi" -> "Speak any language, it is written in हिन्दी"; "hinglish" -> "Hindi is written in English letters"; else -> "Hold the leaf to talk, or tap it for hands-free" }, Type.Small, c.soft)
+                }
+            }
+            // what is heard, word by word
+            else Column(Modifier.fillMaxSize().padding(top = 6.dp, bottom = 4.dp).clip(RoundedCornerShape(16.dp)).background(c.key).padding(16.dp, 10.dp, 16.dp, 8.dp)) {
+                when {
+                    leaving -> T("Let go to throw it away", Type.Lead, c.clay, Modifier.weight(1f))
+                    live.isNotEmpty() -> Live(live, Type.Lead, Modifier.weight(1f).fillMaxWidth())
+                    else -> T(if (phase == Phase.Writing) "Writing" else if ((phase as? Phase.Listening)?.byItself == true) "Speak. Your words appear here." else "Speak. Let go to finish, slide left to cancel.", Type.Lead, c.soft, Modifier.weight(1f))
+                }
+                Waves(phase, k.lafz.speech.levels, Modifier.fillMaxWidth().height(20.dp), 7.dp)
             }
         }
     }
-    val talk: @Composable () -> Unit = { Talk(k.lafz.speech, k::begin, { leaving = it }, leaf = 96.dp, room = if (flat) 122.dp else 118.dp) }
+    val talk: @Composable () -> Unit = { Talk(k.lafz.speech, k::begin, { leaving = it }, leaf = 86.dp, room = 104.dp) }
     val comma: @Composable () -> Unit = { Side("Comma", ",") { k.type(",") } }
     val ask: @Composable () -> Unit = { Side("Question mark", "?") { k.type("?") } }
     val foot: @Composable (Boolean) -> Unit = { marks ->
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-            Side("Type", null, Mark.Keys, c.fn) { k.toKeys() }
-            Side("Other keyboard", null, Mark.Globe, c.fn) { k.otherKeyboard() }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(5.dp)) {
+            Side("Type", null, Mark.Keys, c.fn, shape = CircleShape) { k.toKeys() }
             if (marks) comma()
             SpaceBar(k, Modifier.weight(1f))
             if (marks) ask()
             Side("Full stop", stop) { k.type(stop) }
         }
     }
-    val right: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Eraser(k)
-            if (phase is Phase.Listening) Side("Throw away", null, Mark.Close, c.fn) { k.drop() }
-            else Side(k.actionName, null, k.action ?: Mark.Enter, c.leaf, OnLeaf) { k.enter() }
+    val round = Modifier.size(56.dp)
+    val left: @Composable () -> Unit = {
+        Box(Modifier.width(60.dp), Alignment.Center) {
+            if (phase is Phase.Listening) Side("Throw away", null, Mark.Close, c.fn, modifier = round, shape = CircleShape) { k.drop() }
+            else if (!flat) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { comma(); ask() }
         }
     }
-    if (!flat) Column(Modifier.fillMaxSize().padding(horizontal = 6.dp), Arrangement.SpaceBetween) {
-        top(); hint()
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { comma(); ask() }
-            talk(); right()
+    val right: @Composable () -> Unit = {
+        Box(Modifier.width(60.dp), Alignment.Center) {
+            if (phase is Phase.Listening) { val hand = LocalFeel.current; Side("Finish and write", null, Mark.Check, c.leaf, OnLeaf, round, CircleShape) { hand(Feel.Close); k.lafz.speech.stop() } }
+            else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Eraser(k); Side(k.actionName, null, k.action ?: Mark.Enter, c.leaf, OnLeaf, shape = CircleShape) { k.enter() } }
         }
+    }
+    if (!flat) Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
+        head(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().height(104.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { left(); talk(); right() }
+        Spacer(Modifier.height(4.dp))
         foot(false)
+        Spacer(Modifier.height(4.dp))
     } else Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         // a phone on its side: everything beside each other, so that the text stays in view
-        Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) { top(); hint(); foot(true) }
-        talk(); right()
+        Column(Modifier.weight(1f).fillMaxHeight()) { head(Modifier.weight(1f)); foot(true); Spacer(Modifier.height(4.dp)) }
+        left(); talk(); right()
     }
 }
 
 private val SIDE = Modifier.size(60.dp, 48.dp)
-/** A key of the panels, on the same thin shadow as the keys. */
+/** A key of the panels. */
 @Composable
-private fun Side(label: String, text: String?, mark: Mark? = null, fill: Color = LocalInk.current.key, on: Color = LocalInk.current.ink, modifier: Modifier = SIDE, onClick: () -> Unit) {
-    val c = LocalInk.current
-    Box(Modifier.press(label, onClick = onClick).then(modifier).clip(RoundedCornerShape(11.dp)).background(c.edge).padding(bottom = 1.6.dp).clip(RoundedCornerShape(11.dp)).background(fill), Alignment.Center) {
+private fun Side(label: String, text: String?, mark: Mark? = null, fill: Color = LocalInk.current.key, on: Color = LocalInk.current.ink, modifier: Modifier = SIDE, shape: Shape = RoundedCornerShape(8.dp), onClick: () -> Unit) {
+    Box(Modifier.press(label, onClick = onClick).then(modifier).clip(shape).background(fill), Alignment.Center) {
         if (mark != null) Icon(mark, on) else T(text ?: "", Type.Head, on)
     }
 }
@@ -242,7 +262,7 @@ private fun Eraser(k: Keyboard, modifier: Modifier = SIDE) {
     val hand = LocalFeel.current
     val scope = rememberCoroutineScope()
     var down by remember { mutableStateOf(false) }
-    Box(modifier.clip(RoundedCornerShape(11.dp)).background(if (down) c.rule else c.fn).semantics {
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(if (down) c.rule else c.fn).semantics {
         role = Role.Button; contentDescription = "Delete"; onClick { k.erase(false); true }
     }.pointerInput(Unit) {
         awaitEachGesture {
@@ -265,7 +285,7 @@ private fun SpaceBar(k: Keyboard, modifier: Modifier) {
     val c = LocalInk.current
     val hand = LocalFeel.current
     var down by remember { mutableStateOf(false) }
-    Box(modifier.height(48.dp).clip(RoundedCornerShape(11.dp)).background(if (down) c.rule else c.key).semantics {
+    Box(modifier.height(48.dp).clip(RoundedCornerShape(8.dp)).background(if (down) c.rule else c.key).semantics {
         role = Role.Button; contentDescription = "Space"; onClick { k.press(Kind.Space, false); true }
     }.pointerInput(Unit) {
         val letter = 10.dp.toPx()
@@ -287,7 +307,7 @@ private fun SpaceBar(k: Keyboard, modifier: Modifier) {
             down = false
             if (!moved) k.press(Kind.Space, false)
         }
-    }, Alignment.Center) { T("space", Type.Small, c.soft) }
+    }, Alignment.Center) { BasicText("space", style = Type.Word.style(c.soft).copy(fontSize = 14.sp)) }
 }
 
 // ---- emoji

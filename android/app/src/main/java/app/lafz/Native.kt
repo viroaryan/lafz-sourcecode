@@ -6,6 +6,8 @@ object Native {
     external fun load(dir: String, threads: Int)
     external fun start(want: String)
     external fun push(pcm: FloatArray, n: Int)
+    /** The words so far, or null when there is nothing new. */
+    external fun glance(want: String): String?
     external fun finish(want: String): String
     external fun cancel()
 

@@ -94,6 +94,20 @@ pub extern "system" fn Java_app_lafz_Native_push(mut env: JNIEnv, _: JClass, pcm
     })
 }
 
+/// How the dictation reads by now, or null when there is nothing new to show.
+#[no_mangle]
+pub extern "system" fn Java_app_lafz_Native_glance(mut env: JNIEnv, _: JClass, json: JString) -> jstring {
+    let s = safe(&mut env, |env| {
+        let Some(g) = LIVE.with(|l| l.borrow_mut().as_mut().and_then(|d| d.glance())) else { return Ok(None) };
+        let o = want(env, &json)?.options();
+        Ok(Some(match TRANSLATOR.get() {
+            Some(t) => compose::live(&g.done, &g.open, &o, t),
+            None => format(&[g.done, g.open].join(" "), &o).text,
+        }))
+    });
+    s.map_or(std::ptr::null_mut(), |s| java(&mut env, s))
+}
+
 /// Ends the dictation: {"text", "raw", "script", "seconds"}.
 #[no_mangle]
 pub extern "system" fn Java_app_lafz_Native_finish(mut env: JNIEnv, _: JClass, json: JString) -> jstring {

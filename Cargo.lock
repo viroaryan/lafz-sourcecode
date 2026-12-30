@@ -2111,7 +2111,7 @@ dependencies = [
 
 [[package]]
 name = "lafz-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "hound",
  "serde",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "lafz-mobile"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "jni 0.21.1",
  "lafz-core",

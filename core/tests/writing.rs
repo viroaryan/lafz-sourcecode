@@ -80,7 +80,7 @@ fn voice_commands() {
 
 #[test]
 fn tones() {
-    check(Script::English, Tone::Formal, &[("hey i can't come, i'm gonna be late", "Hello I cannot come, I am going to be late.")]);
+    check(Script::English, Tone::Formal, &[("hey i can't come, i'm gonna be late", "Hello, I cannot come, I am going to be late.")]);
     check(Script::English, Tone::Casual, &[("I am on my way.", "I'm on my way"), ("I have a car.", "I have a car")]);
     check(Script::English, Tone::Excited, &[("we won the match.", "We won the match!")]);
     check(Script::Hinglish, Tone::Casual, &[("मैं आ रहा हूँ.", "Main aa raha hoon")]);
@@ -202,4 +202,87 @@ fn typed_text_is_put_right() {
         ("Send it to rahul@gmail.com by 5:30 PM.", "Send it to rahul@gmail.com by 5:30 PM."),
         ("I met Priya at Haldiram's.", "I met Priya at Haldiram's."),
     ] { assert_eq!(c(a), b); }
+}
+
+#[test]
+fn run_on_speech_gets_its_stops() {
+    check(Script::English, Tone::Natural, &[
+        ("thanks for your help i really appreciate it", "Thanks for your help. I really appreciate it."),
+        ("hey are you free tonight i was thinking we could grab dinner", "Hey, are you free tonight? I was thinking we could grab dinner."),
+        ("can we reschedule to next friday i have a doctor's appointment", "Can we reschedule to next Friday? I have a doctor's appointment."),
+        ("how are you i am fine", "How are you? I am fine."),
+        ("sorry i'm late traffic was terrible", "Sorry, I'm late. Traffic was terrible."),
+        ("i am going to the store do you need anything", "I am going to the store. Do you need anything?"),
+        ("hello sir i am sending you the file please check", "Hello sir, I am sending you the file. Please check."),
+        ("if you need anything call me", "If you need anything, call me."),
+        ("when you reach home text me", "When you reach home, text me."),
+        ("oh my god i can't believe it", "Oh my god, I can't believe it."),
+        // one sentence stays one
+        ("tom was so tired he couldn't walk any more", "Tom was so tired he couldn't walk any more."),
+        ("tonight is a night i won't ever forget", "Tonight is a night I won't ever forget."),
+        ("let me know if you have any questions", "Let me know if you have any questions."),
+        ("i think tomorrow we will go to the market", "I think tomorrow we will go to the market."),
+    ]);
+    check(Script::Hinglish, Tone::Natural, &[
+        ("क्या हुआ सब ठीक है ना.", "Kya hua? Sab theek hai na?"),
+        ("जल्दी आओ हम wait कर रहे हैं.", "Jaldi aao, hum wait kar rahe hain."),
+        ("अच्छा सुनो मेरा laptop खराब हो गया है.", "Accha suno, mera laptop kharab ho gaya hai."),
+        ("जब तुम free हो तब call करना.", "Jab tum free ho, tab call karna."),
+        ("please इसको approve कर दीजिए thank you.", "Please isko approve kar dijiye. Thank you."),
+        ("मुझे नहीं लगता वो आएगा.", "Mujhe nahi lagta wo aayega."),
+    ]);
+    check(Script::Hindi, Tone::Natural, &[
+        ("क्या आप मेरी मदद कर सकते हैं मुझे रास्ता नहीं पता.", "क्या आप मेरी मदद कर सकते हैं? मुझे रास्ता नहीं पता।"),
+        ("नहीं मैं नहीं आऊंगा.", "नहीं, मैं नहीं आऊँगा।"),
+        ("यह बहुत अच्छा है धन्यवाद.", "यह बहुत अच्छा है। धन्यवाद।"),
+        ("पूछने के लिए धन्यवाद.", "पूछने के लिए धन्यवाद।"),
+        ("मैं समझता हूं तुम क्यों नहीं जाना चाहते.", "मैं समझता हूँ तुम क्यों नहीं जाना चाहते।"),
+        ("ऐसे कैसे हो सकता है.", "ऐसे कैसे हो सकता है?"),
+        ("जवाब क्या होगा मुझे पता है.", "जवाब क्या होगा मुझे पता है।"),
+    ]);
+}
+
+#[test]
+fn slips_of_the_tongue() {
+    check(Script::English, Tone::Natural, &[
+        ("what you are doing", "What are you doing?"),
+        ("why he is not coming", "Why is he not coming?"),
+        ("do you know where is he", "Do you know where he is?"),
+        ("tell me what is your name", "Tell me what your name is."),
+        ("i am having two brothers", "I have two brothers."),
+        ("i am having lunch", "I am having lunch."),
+        ("he is more taller than me", "He is taller than me."),
+        ("i look forward to meet you", "I look forward to meeting you."),
+        ("everyone are here", "Everyone is here."),
+        ("there is many problems", "There are many problems."),
+        ("i seen him yesterday", "I saw him yesterday."),
+        ("he suggested me to go", "He suggested that I go."),
+        ("i have been living here from 2015", "I have been living here since 2015."),
+        ("he told that he is busy", "He said that he is busy."),
+        ("although it was raining but we went out", "Although it was raining, we went out."),
+        ("me and rahul went to the market yesterday", "Rahul and I went to the market yesterday."),
+        ("the doctor is issuing a note saying that Tom can't work for two weeks.", "The doctor is issuing a note saying that Tom can't work for two weeks."),
+        ("Number three: book the tickets.", "Number three: book the tickets."),
+        ("i have three book.", "I have three books."),
+        ("i am waiting here for two hours.", "I have been waiting here for two hours."),
+        ("tom is going to stay for three days", "Tom is going to stay for three days."),
+        ("may i speak to Mr. Sato?", "May I speak to Mr. Sato?"),
+        ("had she known it she would not have accepted it.", "Had she known it she would not have accepted it."),
+    ]);
+    check(Script::Hindi, Tone::Natural, &[
+        ("हम जा रहा है.", "हम जा रहे हैं।"),
+        ("वो लोग आ रहा है.", "वो लोग आ रहे हैं।"),
+        ("तुम क्या कर रहे है.", "तुम क्या कर रहे हो?"),
+        ("मेरे को जाना है.", "मुझे जाना है।"),
+    ]);
+}
+
+#[test]
+fn numbers_said_digit_by_digit() {
+    check(Script::English, Tone::Natural, &[
+        ("call me on nine eight seven six five four three two one zero", "Call me on 9876543210."),
+        ("the budget is 50,00.", "The budget is 50,000."),
+        ("the budget is 5,000.", "The budget is 5,000."),
+        ("one two three four five six", "One two three four five six."),
+    ]);
 }

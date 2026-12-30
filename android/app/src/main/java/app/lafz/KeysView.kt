@@ -52,13 +52,13 @@ class KeysView(ctx: Context, private val hands: Hands) : View(ctx) {
     private var look: Look? = null
     private var keys: List<Key> = emptyList()
     private val fingers = ArrayList<Finger>()
-    private val face: Typeface = resources.getFont(R.font.anek)
-    private fun pen(size: Float, weight: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = size * d; textAlign = Paint.Align.CENTER; fontVariationSettings = "'wght' $weight, 'wdth' 100" }
-    private val big = pen(24f, 430); private val mid = pen(17f, 520); private val small = pen(12f, 480); private val huge = pen(31f, 430)
+    private val plain: Typeface = Typeface.create("sans-serif", Typeface.NORMAL); private val firm: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private fun pen(size: Float, face: Typeface = plain) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = face; textSize = size * d; textAlign = Paint.Align.CENTER }
+    private val big = pen(24f); private val mid = pen(16f, firm); private val small = pen(11f, firm); private val huge = pen(32f); private val name = pen(14f)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val icons = HashMap<Mark, Path>()
-    private val leaf = Path(); private val r = RectF()
+    private val r = RectF()
     /** The trail of a glide fades after the finger is gone. */
     private var ghost: List<Float>? = null; private var ghostAt = 0L
 
@@ -86,7 +86,7 @@ class KeysView(ctx: Context, private val hands: Hands) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val l = look ?: return
         val ink = l.ink
-        val gx = 2.6f * d; val gy = 4.2f * d
+        val gx = 2.5f * d; val gy = minOf(6 * d, (keys.firstOrNull()?.box?.height() ?: 0f) * .1f)
         val gliding = fingers.any { it.path != null }
         for (k in keys) {
             val cap = k.cap
@@ -94,19 +94,18 @@ class KeysView(ctx: Context, private val hands: Hands) : View(ctx) {
             val down = fingers.any { it.key === k && it.path == null }
             val main = cap.kind == Kind.Enter
             val on = cap.kind == Kind.Shift && l.shift != Shift.Off && cap.text.isEmpty()
-            val base = when { main -> ink.leaf; on -> ink.tint; cap.kind == Kind.Char || cap.kind == Kind.Space -> ink.key; else -> ink.fn }
-            fill.color = (if (main) if (ink.dark) DEEP_DARK else DEEP else ink.edge.toArgb())
-            // each key stands on a thin shadow of its own, and sinks into it
-            r.offset(0f, 1.6f * d); shape(c, main); r.offset(0f, if (down) -.4f * d else -1.6f * d)
+            val base = when { main || on -> ink.leaf; cap.kind == Kind.Char || cap.kind == Kind.Space -> ink.key; else -> ink.fn }
             fill.color = if (down) mix(base.toArgb(), ink.accent.toArgb(), .22f) else base.toArgb()
-            shape(c, main)
+            // the two at the ends of the last row are round, so that the thumb finds them without looking
+            val o = if (main || cap.kind == Kind.Pages) r.height() / 2 else 8 * d
+            c.drawRoundRect(r, o, o, fill)
             val x = r.centerX(); val y = r.centerY(); val tone = ink.ink.toArgb()
             when (cap.kind) {
                 Kind.Char -> {
-                    if (cap.hint.isNotEmpty() && !gliding) { small.color = ink.soft.toArgb(); c.drawText(cap.hint, r.right - 8 * d, r.top + 13.5f * d, small) }
-                    word(c, cap.text, x, y + if (cap.hint.isNotEmpty()) 1.5f * d else 0f, big, tone, r.width())
+                    if (cap.hint.isNotEmpty() && !gliding) { small.color = ink.soft.toArgb(); c.drawText(cap.hint, r.right - 7 * d, r.top + 12.5f * d, small) }
+                    word(c, cap.text, x, y, big, tone, r.width())
                 }
-                Kind.Space -> if (cap.text.isEmpty()) { line.color = tone; line.strokeWidth = 2 * d; c.drawLine(x - 9 * d, y + 3 * d, x + 9 * d, y + 3 * d, line) } else { small.textSize = 14 * d; word(c, cap.text, x, y, small, ink.soft.toArgb(), r.width()); small.textSize = 12 * d }
+                Kind.Space -> if (cap.text.isEmpty()) { line.color = tone; line.strokeWidth = 2 * d; c.drawLine(x - 9 * d, y + 3 * d, x + 9 * d, y + 3 * d, line) } else word(c, cap.text, x, y, name, ink.soft.toArgb(), r.width())
                 Kind.Shift -> if (cap.text.isNotEmpty()) word(c, cap.text, x, y, mid, tone, r.width()) else {
                     icon(c, Mark.Shift, x, y - if (l.shift == Shift.Lock) 1.5f * d else 0f, tone, l.shift != Shift.Off)
                     if (l.shift == Shift.Lock) { line.strokeWidth = 2 * d; c.drawLine(x - 5 * d, y + 12 * d, x + 5 * d, y + 12 * d, line) }
@@ -114,28 +113,23 @@ class KeysView(ctx: Context, private val hands: Hands) : View(ctx) {
                 Kind.Erase -> icon(c, Mark.Back, x, y, tone)
                 Kind.Globe -> icon(c, Mark.Globe, x, y, tone)
                 Kind.Enter -> icon(c, l.action ?: Mark.Enter, x, y, ON_LEAF)
-                Kind.Pages, Kind.Lang -> word(c, cap.text, x, y, mid, tone, r.width())
+                Kind.Comma -> { icon(c, Mark.Smile, x, r.top + r.height() * .3f, ink.soft.toArgb(), size = 15f); word(c, ",", x, y + r.height() * .16f, big, tone, r.width()) }
+                Kind.Pages -> word(c, cap.text, x, y, mid, tone, r.width())
             }
         }
         trail(c, ink)
         for (f in fingers) f.key?.let { k -> if (f.path == null) { if (f.alts != null) alternatives(c, f, ink) else if (l.popups && k.cap.kind == Kind.Char && !f.used) balloon(c, k, ink) } }
     }
-    private fun shape(c: Canvas, main: Boolean) {
-        val o = 10 * d
-        if (!main) return c.drawRoundRect(r, o, o, fill)
-        val a = 17 * d; val b = 5 * d
-        leaf.rewind(); leaf.addRoundRect(r, floatArrayOf(a, a, b, b, a, a, b, b), Path.Direction.CW); c.drawPath(leaf, fill)
-    }
     private fun word(c: Canvas, s: String, x: Float, y: Float, p: Paint, color: Int, room: Float) {
         p.color = color
         val size = p.textSize; val w = p.measureText(s)
         if (w > room - 6 * d) p.textSize = size * (room - 6 * d) / w
-        c.drawText(DOTTED[s] ?: s, x, y - (p.ascent() + p.descent()) / 2 + 1.5f * d, p)
+        c.drawText(DOTTED[s] ?: s, x, y - (p.ascent() + p.descent()) / 2, p)
         p.textSize = size
     }
-    private fun icon(c: Canvas, m: Mark, x: Float, y: Float, color: Int, solid: Boolean = false) {
+    private fun icon(c: Canvas, m: Mark, x: Float, y: Float, color: Int, solid: Boolean = false, size: Float = 23f) {
         val p = icons.getOrPut(m) { m.path.asAndroidPath() }
-        val s = 23 * d / 24
+        val s = size * d / 24
         c.save(); c.translate(x - 12 * s, y - 12 * s); c.scale(s, s)
         line.color = color; line.strokeWidth = 1.8f
         if (solid) { line.style = Paint.Style.FILL_AND_STROKE; c.drawPath(p, line); line.style = Paint.Style.STROKE } else c.drawPath(p, line)
@@ -149,9 +143,8 @@ class KeysView(ctx: Context, private val hands: Hands) : View(ctx) {
         lifted(c, 15 * d, ink); word(c, k.cap.text, x, r.centerY(), huge, ink.ink.toArgb(), w)
     }
     private fun lifted(c: Canvas, o: Float, ink: Ink) {
-        val a = floatArrayOf(o, o, o * .45f, o * .45f, o, o, o * .45f, o * .45f)
         fill.setShadowLayer(9 * d, 0f, 3 * d, if (ink.dark) 0x99000000.toInt() else 0x402B4A2F); fill.color = ink.sheet.toArgb()
-        leaf.rewind(); leaf.addRoundRect(r, a, Path.Direction.CW); c.drawPath(leaf, fill); fill.clearShadowLayer()
+        c.drawRoundRect(r, o, o, fill); fill.clearShadowLayer()
     }
     private fun alternatives(c: Canvas, f: Finger, ink: Ink) {
         val a = f.alts!!; r.set(f.altBox); lifted(c, 16 * d, ink)
@@ -281,7 +274,7 @@ class KeysView(ctx: Context, private val hands: Hands) : View(ctx) {
         val k = f.key ?: return
         if (f !in fingers || f.used || f.slid || f.path != null || f.alts != null) return
         if (k.cap.kind != Kind.Char) {
-            if (k.cap.kind == Kind.Globe || k.cap.kind == Kind.Lang) { f.used = true; hands.feel(Feel.Lock); hands.press(k.cap.kind, true); invalidate() }
+            if (k.cap.kind == Kind.Globe || k.cap.kind == Kind.Comma) { f.used = true; hands.feel(Feel.Lock); hands.press(k.cap.kind, true); invalidate() }
             return
         }
         if (k.cap.more.isEmpty() || hypot(f.lastX - f.x, f.lastY - f.y) > k.box.width()) return
@@ -328,7 +321,7 @@ class KeysView(ctx: Context, private val hands: Hands) : View(ctx) {
     override fun dispatchHoverEvent(e: MotionEvent) = touch.dispatchHoverEvent(e) || super.dispatchHoverEvent(e)
 
     private companion object {
-        val DEEP = Color.parseColor("#8DB56A"); val DEEP_DARK = Color.parseColor("#5E8A45"); val ON_LEAF = OnLeaf.toArgb()
+        val ON_LEAF = OnLeaf.toArgb()
         /** Signs that can't stand alone are shown on a dotted circle. */
         val DOTTED = "ा ि ी ु ू े ै ो ौ ृ ् ं ँ ः ़ ॉ ॅ".split(' ').associateWith { "\u25cc$it" }
         fun mix(a: Int, b: Int, t: Float) = Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())

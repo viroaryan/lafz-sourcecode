@@ -75,8 +75,8 @@ pub fn parse(text: &str) -> Vec<Tok> {
             let start = w.find(|c: char| !matches!(c, '"' | '(' | '[' | '\'')).unwrap_or(w.len());
             let (pre, rest) = w.split_at(start);
             let mut end = rest.trim_end_matches(|c: char| matches!(c, ',' | '.' | '?' | '!' | ';' | ':' | '"' | ')' | ']' | '।' | '…' | '\'')).len();
-            // a.m., p.m., U.S.: the last dot belongs to the word
-            if rest[..end].contains('.') && rest[end..].starts_with('.') && rest[..end].split('.').all(|p| p.chars().count() == 1) {
+            // a.m., p.m., U.S., Mr.: the last dot belongs to the word
+            if matches!(&rest[..end], "Mr" | "Mrs" | "Ms" | "Dr" | "Prof" | "St" | "Jr" | "Sr") && rest[end..].starts_with('.') || rest[..end].contains('.') && rest[end..].starts_with('.') && rest[..end].split('.').all(|p| p.chars().count() == 1) {
                 end += 1;
             }
             let (core, post) = rest.split_at(end);

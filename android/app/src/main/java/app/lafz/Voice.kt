@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -171,6 +173,14 @@ fun Talk(speech: Speech, begin: () -> Boolean, onEdge: (Boolean) -> Unit, modifi
             })
         }
     }
+}
+
+/** The words as they are heard. The end is always in view. */
+@Composable
+fun Live(text: String, type: Type, modifier: Modifier = Modifier) {
+    val at = rememberScrollState()
+    LaunchedEffect(Unit) { snapshotFlow { at.maxValue }.collect { if (it in 1 until Int.MAX_VALUE) at.animateScrollTo(it) } }
+    Box(modifier.verticalScroll(at, enabled = false)) { T(text, type, LocalInk.current.ink) }
 }
 
 @Composable

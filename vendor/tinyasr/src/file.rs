@@ -261,6 +261,32 @@ impl Iterator for Transcription<'_> {
 }
 
 impl Transcription<'_> {
+    /// Lafz: the words after the pieces given out so far, as they sound up to now; for showing while the user talks.
+    /// One greedy pass over the open sentence, which stays open. Call it when [`Iterator::next`] has nothing to give.
+    pub fn glance(&mut self) -> Vec<String> {
+        let m = self.m;
+        let mut out: Vec<String> = self.pending.iter().flatten().map(|w| w.text.clone()).collect();
+        m.with_threads(|| {
+            if self.speech_from(self.open0).is_none() {
+                return;
+            }
+            let n = self.total_frames();
+            self.heard_to(n);
+            let a = self.open0.saturating_sub(self.ctx).max(self.base_frame);
+            let (x, map) = compress(self.audio_slice(a, n), self.vf_slice(a, n), a as i64);
+            if map.is_empty() {
+                return;
+            }
+            let mut tk = m.asr.full(&x, self.lang, 1, false, self.ctx_graph.as_ref());
+            for t in &mut tk {
+                t.frame = map[(t.frame as usize).min(map.len() - 1)] as u32;
+            }
+            let o0 = (self.open0 as i64 * FR) as f64 / SR as f64 - 0.02;
+            out.extend(words(&m.asr.pieces, &tk, 0.0).into_iter().filter(|w| w.t >= o0).map(|w| w.w));
+        });
+        out
+    }
+
     fn next_here(&mut self) -> Option<Vec<Word>> {
         let n = self.total_frames();
         let tail_pad = (SR / FR) as usize;

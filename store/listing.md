@@ -10,6 +10,7 @@ Speak, and Lafz writes it, in Hindi, English or Hinglish. Everything happens on 
 
 SPEAK
 • Tap the leaf and talk, or hold it and let go to finish
+• See your words appear while you are still speaking
 • Punctuation, capitals, numbers and matras are put in for you
 • The tone suits the app you are in: relaxed in chats, formal in email
 
@@ -17,7 +18,7 @@ TYPE
 • A full keyboard with word suggestions, correction and glide typing
 • Type Hindi with Hindi letters, or in English letters: namaste becomes नमस्ते
 • Emoji, symbols, and a number pad
-• One tap on the globe goes back to your other keyboard
+• Tap the globe to change the language, hold it for your other keyboards
 
 TRANSLATE AND FIX
 • Turn your text into English, Hinglish or हिन्दी with one tap, without internet
@@ -25,6 +26,7 @@ TRANSLATE AND FIX
 
 KEEP YOUR OWN KEYBOARD
 • Prefer the keyboard you have? A small floating leaf appears beside it. Tap it, talk, and the words are typed for you
+• Keyboard, floating leaf or both: change it at any time in Settings
 
 ABOUT THE ACCESSIBILITY SERVICE
 The floating leaf is optional and off until you turn it on. It uses Android's AccessibilityService API to see when a keyboard is open and to put the words you say into the text box you are in. It does not collect, store or share what is on your screen. The Lafz keyboard works without it.

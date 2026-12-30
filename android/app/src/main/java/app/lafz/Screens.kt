@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -51,7 +53,7 @@ fun Lafz(a: MainActivity) {
             Column(Modifier.fillMaxSize().background(c.paper)) {
                 AnimatedContent(tab, Modifier.weight(1f), { fadeIn(tween(170)) togetherWith fadeOut(tween(90)) }, label = "tab") { t ->
                     when (t) {
-                        0 -> Home(a) { setup = true }
+                        0 -> Home(a) { tab = 3 }
                         1 -> Words(a)
                         2 -> Tone(a)
                         else -> SettingsScreen(a) { setup = true }
@@ -86,13 +88,14 @@ private fun Tabs(tab: Int, onPick: (Int) -> Unit) {
 // ---- Home
 
 @Composable
-private fun Home(a: MainActivity, onSetup: () -> Unit) {
+private fun Home(a: MainActivity, onFix: () -> Unit) {
     val c = LocalInk.current
     val hand = LocalFeel.current
     val app = a.lafz
     val s by app.store.settings.collectAsState()
     val h by app.store.history.collectAsState()
     val phase by app.speech.phase.collectAsPhase()
+    val live by app.speech.live.collectAsState()
     var note by remember { mutableStateOf<String?>(null) }
     var leaving by remember { mutableStateOf(false) }
     var gone by remember { mutableStateOf<Said?>(null) }
@@ -100,7 +103,7 @@ private fun Home(a: MainActivity, onSetup: () -> Unit) {
     fun begin(): Boolean {
         note = null
         if (!app.speech.allowed) { hand(Feel.Problem); a.allowMic(); return false }
-        return app.speech.start(Place.Other) { r ->
+        return app.speech.start(a, Place.Other) { r ->
             if (r.problem != null || r.text.isEmpty()) { hand(Feel.Problem); note = r.problem ?: "I didn't hear any words. Try again, a little closer." }
             else { app.store.add(r.text, r.seconds, true); hand(Feel.Done); if (!s.history) note = r.text }
         }.also { if (it) hand(Feel.Open) }
@@ -113,8 +116,11 @@ private fun Home(a: MainActivity, onSetup: () -> Unit) {
                     Column(Modifier.fillMaxWidth().clip(leafy(56.dp, 16.dp)).background(c.tint).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().padding(12.dp, 28.dp, 12.dp, 0.dp).heightIn(min = 92.dp).semantics { liveRegion = LiveRegionMode.Polite }, Alignment.CenterStart) {
                             when (val p = phase) {
-                                is Phase.Listening -> Row(verticalAlignment = Alignment.CenterVertically) { Clock(p.since, c.ink); Spacer(Modifier.width(18.dp)); Waves(p, app.speech.levels, Modifier.weight(1f).height(56.dp)) }
-                                Phase.Writing -> T("Writing", Type.Display, c.ink)
+                                is Phase.Listening -> Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) { Clock(p.since, c.ink); Spacer(Modifier.width(18.dp)); Waves(p, app.speech.levels, Modifier.weight(1f).height(if (live.isEmpty()) 56.dp else 40.dp)) }
+                                    if (live.isNotEmpty()) Live(live, Type.Lead, Modifier.fillMaxWidth().heightIn(max = 130.dp))
+                                }
+                                Phase.Writing -> if (live.isEmpty()) T("Writing", Type.Display, c.ink) else Live(live, Type.Lead, Modifier.fillMaxWidth().heightIn(max = 180.dp))
                                 Phase.Idle -> if (note != null) T(note!!, Type.Lead, c.ink) else T("Say it.\nLafz writes it.", Type.Display, c.ink)
                             }
                         }
@@ -131,12 +137,12 @@ private fun Home(a: MainActivity, onSetup: () -> Unit) {
                     T(when (s.script) { "english" -> "Whatever you speak, you get English."; "hindi" -> "Whatever you speak, you get हिन्दी."; "hinglish" -> "Hindi comes out in English letters."; else -> "You get the language you speak." }, Type.Small, c.soft, Modifier.fillMaxWidth().padding(top = 8.dp), androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
-            if (!a.ready.all) item("setup") {
-                Row(Modifier.padding(24.dp, 20.dp, 12.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T("Use Lafz inside WhatsApp, Gmail and every other app.", Type.Body, c.text, Modifier.weight(1f))
-                    Quiet("Set up", color = c.accent, onClick = onSetup)
+            a.ready.missing(s)?.let { m -> item("setup") {
+                Row(Modifier.padding(16.dp, 20.dp, 16.dp, 0.dp).fillMaxWidth().clip(leafy(24.dp, 8.dp)).background(c.sheet).padding(18.dp, 8.dp, 6.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T(m, Type.Body, c.text, Modifier.weight(1f))
+                    Quiet("Fix it", color = c.accent, onClick = onFix)
                 }
-            }
+            } }
             if (h.items.isEmpty()) item("none") {
                 Column(Modifier.padding(24.dp, 30.dp)) {
                     T("What you said", Type.Head, c.ink)
@@ -300,6 +306,55 @@ private fun <V> Pick(title: String, text: String, options: List<Pair<V, String>>
     }
 }
 
+/** One thing the phone must allow: done, or a button that leads there. */
+@Composable
+private fun Need(title: String, text: String, ok: Boolean, button: String, onClick: () -> Unit) {
+    val c = LocalInk.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (ok) c.leaf else c.wash), Alignment.Center) { if (ok) Icon(Mark.Check, OnLeaf, 18.dp, 2.6f) else T("!", Type.Strong, c.clay) }
+        Column(Modifier.weight(1f)) { T(title, Type.Strong, c.ink); T(text, Type.Small, c.soft) }
+        if (!ok) Box(Modifier.press("$button: $title", onClick = onClick).clip(leafy(16.dp)).background(c.leaf).heightIn(min = 44.dp).padding(horizontal = 16.dp), Alignment.Center) { T(button, Type.Strong, OnLeaf, lines = 1) }
+    }
+}
+
+/** Keyboard, bubble or both, and everything the phone must allow for it. */
+@Composable
+private fun Ways(a: MainActivity, s: Settings, onSetup: () -> Unit) {
+    val c = LocalInk.current
+    val r = a.ready
+    val keys = s.keys != false
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(r.bubble, s.bubble) { asked = false }
+    val agree = remember { BringIntoViewRequester() }
+    LaunchedEffect(asked) { if (asked) { delay(320); agree.bringIntoView() } }
+    Part("Use Lafz as") {
+        Choose(listOf(1 to "Keyboard", 2 to "Bubble", 3 to "Both"), (if (keys) 1 else 0) + if (s.bubble) 2 else 0, Modifier.padding(top = 12.dp, bottom = 8.dp)) { v -> a.lafz.store.change { it.copy(keys = v != 2, bubble = v != 1) } }
+        T(if (keys && s.bubble) "Type and talk on the Lafz keyboard. The bubble floats above every keyboard." else if (keys) "Type and talk on the Lafz keyboard." else "Keep your own keyboard. A leaf floats beside it to talk to.", Type.Small, c.soft, Modifier.padding(bottom = 8.dp))
+        Rule()
+        Need("Microphone", if (r.mic) "Allowed. It is on only while you talk." else "To hear what you say.", r.mic, "Allow") { a.allowMic() }
+        if (keys) {
+            Rule()
+            Need("Lafz keyboard", if (r.on) "Turned on." else "Turn on Lafz in the list of keyboards.", r.on, "Turn on") { a.turnOn() }
+            if (r.on) { Rule(); Need("Keyboard in use", if (r.chosen) "Lafz." else "Another keyboard. Choose Lafz in the list.", r.chosen, "Switch") { a.choose() } }
+        } else if (r.chosen) { Rule(); Need("Keyboard in use", "Still Lafz. Choose the one you want to type with.", false, "Switch") { a.choose() } }
+        if (s.bubble) {
+            Rule()
+            Need("Floating bubble", if (r.bubble) "Turned on." else if (r.stuck) STOPPED else "Turn on Lafz bubble in the accessibility list.", r.bubble, if (r.stuck) "Open" else "Turn on") { if (r.stuck) a.turnOnBubble() else asked = true }
+            AnimatedVisibility(asked && !r.bubble && !r.stuck) {
+                Column(Modifier.padding(bottom = 12.dp)) {
+                    T(WHY_BUBBLE, Type.Small, c.text)
+                    Go("Agree and open settings", Modifier.fillMaxWidth().padding(top = 12.dp)) { a.turnOnBubble() }
+                    T(RESTRICTED, Type.Small, c.soft, Modifier.padding(top = 12.dp).bringIntoViewRequester(agree))
+                }
+            }
+            if (!r.bubble && (asked || r.stuck)) Quiet("Open App info", Modifier.offset(x = (-12).dp), c.accent) { a.about() }
+            if (r.bubble && Bubble.snoozed > System.currentTimeMillis()) { Rule(); Need("Put away", "Until ${DateFormat.getTimeFormat(a).format(Date(Bubble.snoozed))}.", false, "Show now") { Bubble.wake() } }
+        } else if (r.bubble) { Rule(); T("The bubble is hidden. Its service is still on in the phone, and does nothing.", Type.Small, c.soft, Modifier.padding(top = 12.dp)); Quiet("Turn the service off", Modifier.offset(x = (-12).dp), c.accent) { a.turnOnBubble() } }
+        Rule()
+        Row(Modifier.offset(x = (-12).dp)) { Quiet("Set up step by step", color = c.accent, onClick = onSetup) }
+    }
+}
+
 @Composable
 private fun SettingsScreen(a: MainActivity, onSetup: () -> Unit) {
     val c = LocalInk.current
@@ -308,10 +363,12 @@ private fun SettingsScreen(a: MainActivity, onSetup: () -> Unit) {
     var sure by remember { mutableStateOf(0) }
     LaunchedEffect(sure) { if (sure != 0) { delay(4000); sure = 0 } }
     fun set(f: (Settings) -> Settings) = app.store.change(f)
-    Page("Settings", when { a.ready.chosen && a.ready.bubble -> "The Lafz keyboard and the bubble are both on."; a.ready.chosen -> "Lafz is your keyboard."; a.ready.bubble -> "The bubble is on, beside your own keyboard."; else -> "Lafz is not on in your other apps yet." }) {
-        if (!a.ready.chosen || !a.ready.bubble) { Go(if (a.ready.all) if (a.ready.chosen) "Add the floating bubble" else "Use the Lafz keyboard too" else "Set up Lafz", Modifier.fillMaxWidth(), onClick = onSetup); Spacer(Modifier.height(28.dp)) }
+    Page("Settings", a.ready.missing(s) ?: if (s.keys != false && s.bubble) "The keyboard and the bubble are both ready." else if (s.bubble) "The bubble is ready, beside your own keyboard." else "Lafz is your keyboard.") {
+        Ways(a, s, onSetup)
         Part("Look") { Pick("Colours", "", Theme.entries.map { it to it.label }, s.theme) { v -> set { it.copy(theme = v) } } }
         Part("Keyboard") {
+            Pick("Height", "", Height.entries.map { it to it.label }, s.height) { v -> set { it.copy(height = v) } }
+            Rule()
             Pick("Open with", "", listOf(false to "Keys", true to "The leaf"), s.voiceFirst) { v -> set { it.copy(voiceFirst = v) } }
             Rule()
             Pick("Type Hindi with", if (s.hindiByRoman) "Type namaste and get नमस्ते." else "Hindi letters on the keys.", listOf(false to "हिन्दी letters", true to "English letters"), s.hindiByRoman) { v -> set { it.copy(hindiByRoman = v) } }
@@ -324,13 +381,13 @@ private fun SettingsScreen(a: MainActivity, onSetup: () -> Unit) {
             Rule()
             Turn("Key sounds", "", s.sound) { set { it.copy(sound = !it.sound) } }
         }
-        Part("Floating bubble") {
-            Turn("Show it", if (a.ready.bubble) "Hidden in passwords, banking and payment apps." else "Turn it on in the phone's accessibility settings first.", s.bubble && a.ready.bubble) { if (a.ready.bubble) set { it.copy(bubble = !it.bubble) } else onSetup() }
+        if (s.bubble) Part("Floating bubble") {
+            T("It shows when a keyboard opens, except in passwords, banking and payment apps. Drag it anywhere, or drop it at the bottom to put it away for 10 minutes.", Type.Small, c.soft, Modifier.padding(vertical = 12.dp))
             Rule()
             Column(Modifier.padding(vertical = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     T("Size", Type.Strong, c.ink)
-                    Box(Modifier.size(64.dp), Alignment.Center) { Box(Modifier.graphicsLayer { alpha = .35f + .65f * s.bubbleSolid }.size((42 + 22 * s.bubbleSize).dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.wash), Alignment.Center) { Logo(((42 + 22 * s.bubbleSize) * .72f).dp) } }
+                    Box(Modifier.size(64.dp), Alignment.Center) { Box(Modifier.graphicsLayer { alpha = .45f + .55f * s.bubbleSolid }.size((42 + 22 * s.bubbleSize).dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.wash), Alignment.Center) { Logo(((42 + 22 * s.bubbleSize) * .72f).dp) } }
                 }
                 Slide(s.bubbleSize, "Size of the bubble") { v -> set { it.copy(bubbleSize = v) } }
                 T("How solid it looks", Type.Strong, c.ink, Modifier.padding(top = 10.dp))

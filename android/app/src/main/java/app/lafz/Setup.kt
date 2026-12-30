@@ -47,6 +47,11 @@ import kotlin.math.sin
 
 private enum class Page { Hello, Mic, Ways, Enable, Switch, Bubble, Try }
 
+/** Asked before the phone's list of accessibility services opens, here and in the settings. */
+const val WHY_BUBBLE = "The bubble is an accessibility service. Lafz uses it to see when a keyboard is open and to type what you say into the text box you are in. It keeps nothing it sees there, and it cannot send anything. If you agree, open Lafz bubble in the list and turn it on."
+const val RESTRICTED = "Does Android say “Restricted setting”? Open App info, tap the three dots at the top, and allow it there."
+const val STOPPED = "It is turned on, but the phone has stopped it. In the list, turn Lafz bubble off and on again. If it stops again, open App info, then Battery, and let Lafz run without restrictions."
+
 /** The first minutes with the app. Each page asks for one thing and moves on by itself when it is done. */
 @Composable
 fun Setup(a: MainActivity, first: Boolean, onDone: () -> Unit) {
@@ -54,13 +59,13 @@ fun Setup(a: MainActivity, first: Boolean, onDone: () -> Unit) {
     val hand = LocalFeel.current
     val r = a.ready
     var page by rememberSaveable { mutableStateOf(if (r.mic && !first) Page.Ways else Page.Hello) }
-    var keys by rememberSaveable { mutableStateOf(!r.bubble || r.on) }
-    var bubble by rememberSaveable { mutableStateOf(r.bubble) }
+    val store = a.lafz.store
+    var keys by rememberSaveable { mutableStateOf(store.settings.value.keys ?: (!r.bubble || r.on)) }
+    var bubble by rememberSaveable { mutableStateOf(r.bubble || store.settings.value.bubble) }
+    fun keep() = store.change { it.copy(keys = keys, bubble = bubble) }
     val path = listOfNotNull(Page.Hello, Page.Mic, Page.Ways, Page.Enable.takeIf { keys }, Page.Switch.takeIf { keys }, Page.Bubble.takeIf { bubble }, Page.Try)
     fun met(p: Page) = when (p) { Page.Mic -> r.mic; Page.Enable -> r.on; Page.Switch -> r.chosen; Page.Bubble -> r.bubble; else -> false }
     fun next() { page = path.drop(path.indexOf(page) + 1).firstOrNull { !met(it) } ?: Page.Try }
-    // the keyboard picker is a window of the system: look again when it goes away
-    LaunchedEffect(Unit) { while (true) { delay(450); a.look() } }
     LaunchedEffect(r, page) { if (met(page)) { hand(Feel.Done); delay(420); next() } }
     BackHandler(page != Page.Hello) { page = path.getOrElse(path.indexOf(page) - 1) { Page.Hello } }
 
@@ -89,8 +94,8 @@ fun Setup(a: MainActivity, first: Boolean, onDone: () -> Unit) {
                     Page.Mic -> "The microphone is on only while the leaf is moving. Lafz has no internet access, so your voice cannot leave this phone."
                     Page.Ways -> "Choose one, or both. You can change this later."
                     Page.Enable -> "In the list that opens, turn on Lafz. Android shows the same warning for every keyboard you add."
-                    Page.Switch -> "Choose Lafz in the list. The globe key brings your old keyboard back with one tap."
-                    Page.Bubble -> "The bubble is an accessibility service. Lafz uses it to see when a keyboard is open and to type what you say into the text box you are in. It keeps nothing it sees there, and it cannot send anything. If you agree, open Lafz bubble in the list and turn it on."
+                    Page.Switch -> "Choose Lafz in the list. Hold its globe key whenever you want your old keyboard back."
+                    Page.Bubble -> if (r.stuck) STOPPED else WHY_BUBBLE
                     Page.Try -> if (r.chosen) "Tap the leaf, say something, and tap it again. Or just type." else "Tap the box. When your keyboard opens, tap the leaf beside it and talk."
                 }, Type.Lead, c.soft)
                 if (p == Page.Ways) {
@@ -101,7 +106,7 @@ fun Setup(a: MainActivity, first: Boolean, onDone: () -> Unit) {
                     Spacer(Modifier.height(16.dp))
                 }
                 if (p == Page.Bubble) {
-                    T("Does Android say “Restricted setting”? Open App info, tap the three dots at the top, and allow it there.", Type.Small, c.soft, Modifier.padding(top = 14.dp))
+                    if (!r.stuck) T(RESTRICTED, Type.Small, c.soft, Modifier.padding(top = 14.dp))
                     Quiet("Open App info", Modifier.offset(x = (-12).dp), c.accent) { a.about() }
                 }
                 if (p == Page.Try) { Spacer(Modifier.height(20.dp)); TryBox() }
@@ -110,7 +115,8 @@ fun Setup(a: MainActivity, first: Boolean, onDone: () -> Unit) {
         val go = when (page) { Page.Hello -> "Set up Lafz"; Page.Mic -> "Allow the microphone"; Page.Ways -> "Continue"; Page.Enable -> "Open keyboard settings"; Page.Switch -> "Choose keyboard"; Page.Bubble -> "Agree and open settings"; Page.Try -> "Finish" }
         Go(go, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = page != Page.Ways || keys || bubble) {
             when (page) {
-                Page.Hello, Page.Ways -> next()
+                Page.Hello -> next()
+                Page.Ways -> { keep(); next() }
                 Page.Mic -> a.allowMic(); Page.Enable -> a.turnOn(); Page.Switch -> a.choose(); Page.Bubble -> a.turnOnBubble()
                 Page.Try -> onDone()
             }

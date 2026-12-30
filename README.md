@@ -21,12 +21,15 @@ Open Lafz after installing it, and it walks you through the setup. It needs Andr
 **The keyboard** is for typing and talking.
 
 - Tap the leaf to talk hands-free, or hold it and let go to finish. In settings, the keyboard can open with the big leaf instead of the keys.
-- **EN / हि** changes the language of the keys. Hold it to choose how to type Hindi: with Hindi letters, or in English letters (namaste becomes नमस्ते).
+- Your words appear while you talk, and are put right when you finish.
+- The globe changes the language of the keys. Hold it for your other keyboards. In settings, choose how to type Hindi: with Hindi letters, or in English letters (namaste becomes नमस्ते).
 - Words are suggested and slips corrected as you type; delete, right after a correction, brings your own word back. Slide over the letters to write a word in one stroke, along the space bar to move the cursor.
 - **Translate** turns the text in the box, or the selected part, into English, Hinglish or हिन्दी. **Fix** corrects its spelling, grammar and marks. Both can be undone.
-- The globe goes back to your other keyboard. Hold it for the list.
+- Hold the comma for emoji.
 
-**The floating bubble** is for those who keep their own keyboard. The leaf appears when a keyboard opens. Tap it, talk, and tap ✓; or hold it while you talk. Drag it anywhere, or down to "Hide for 10 minutes". It is an accessibility service, because Android lets only those see that a keyboard is open and write into another app's text box. It hides in password boxes and in banking and payment apps. If Android says "Restricted setting", open App info, tap ⋮ and allow it.
+**The floating bubble** is for those who keep their own keyboard. The leaf appears when any keyboard opens. Tap it, talk, and tap ✓; or hold it while you talk. Drag it anywhere, or down to "Hide for 10 minutes". It is an accessibility service, because Android lets only those see that a keyboard is open and write into another app's text box. It hides in password boxes and in banking and payment apps. If Android says "Restricted setting", open App info, tap ⋮ and allow it.
+
+Change your mind at any time in **Settings**, under "Use Lafz as": keyboard, bubble or both. It shows what the phone still has to allow, with a button for each.
 
 In the app and on the keyboard's voice panel, choose what comes out: Auto writes the language you speak; English, Hinglish and हिन्दी translate into that one.
 

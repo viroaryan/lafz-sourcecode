@@ -1,7 +1,7 @@
 //! Turns recognized words into finished writing: voice commands, corrections, fillers, numbers and symbols, grammar,
 //! tone, and the script the user wants to read.
 use crate::token::*;
-use crate::{grammar, numbers, translit};
+use crate::{clauses, grammar, numbers, slips, translit};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -64,6 +64,9 @@ pub fn format(raw: &str, o: &Options) -> Written {
     lists(&mut ts);
     grammar::english(&mut ts);
     grammar::hindi(&mut ts);
+    clauses::run(&mut ts);
+    slips::english(&mut ts);
+    slips::hindi(&mut ts);
     grammar::commas(&mut ts);
     grammar::sentence_ends(&mut ts, script == Script::Hindi);
     if script != Script::Hindi {
@@ -98,6 +101,9 @@ pub fn finish(text: &str, script: Script, o: &Options) -> String {
     ts.retain(|t| !t.core.is_empty());
     grammar::english(&mut ts);
     grammar::hindi(&mut ts);
+    clauses::run(&mut ts);
+    slips::english(&mut ts);
+    slips::hindi(&mut ts);
     grammar::commas(&mut ts);
     grammar::sentence_ends(&mut ts, script == Script::Hindi);
     for t in ts.iter_mut().filter(|t| script == Script::Hinglish && t.is_dev()) {
@@ -228,7 +234,9 @@ fn fillers(ts: &mut Vec<Tok>) {
             continue;
         }
         if i > 0 && !k.is_empty() && ts[i - 1].key() == k && (ts[i - 1].post.is_empty() || ts[i - 1].post == ",") {
-            if STUTTER.contains(&k.as_str()) {
+            // "ignorant of it, it would …" says it twice for a reason
+            let meant = ts[i - 1].post == "," && i > 1 && !ts[i - 2].pauses();
+            if STUTTER.contains(&k.as_str()) && !meant {
                 ts.remove(i - 1);
                 continue;
             }

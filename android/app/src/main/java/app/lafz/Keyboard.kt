@@ -51,6 +51,9 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, 
     var working by mutableStateOf<String?>(null); private set
 
     private var place = Place.Other
+    private var told = 0
+    /** The words said to this keyboard, not to the bubble over it. */
+    val mine get() = lafz.speech.owner === this
     private var field = 0 // changes with every text field
     private var unlogged = false
     /** Talking was started from the keys, so the keys come back after it. */
@@ -87,7 +90,7 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, 
         life.currentState = Lifecycle.State.CREATED
         lafz.store.keepLearned()
         // what was said is kept in the history, not lost with the keyboard
-        if (lafz.speech.phase.value is Phase.Listening) lafz.speech.stop()
+        if (mine && lafz.speech.phase.value is Phase.Listening) lafz.speech.stop()
     }
     override fun onDestroy() { life.currentState = Lifecycle.State.DESTROYED; super.onDestroy() }
 
@@ -113,10 +116,10 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, 
         action = todo?.first; actionName = todo?.second ?: "New line"
         if (!restarting) {
             // what was being said was meant for the box before this one: it goes to the history, never into a password
-            if (lafz.speech.phase.value is Phase.Listening) { if (secret) lafz.speech.cancel() else lafz.speech.stop(); visit = false; mode = Mode.Keys }
+            if (mine && lafz.speech.phase.value is Phase.Listening) { if (secret) lafz.speech.cancel() else lafz.speech.stop(); visit = false; mode = Mode.Keys }
             field++; note = null; tray = Tray.None; working = null
             page = when (kind) { InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> Board.Pad; else -> Board.Latin }
-            if (lafz.speech.phase.value == Phase.Idle) { visit = false; mode = if (lafz.store.settings.value.voiceFirst && !secret && page != Board.Pad) Mode.Voice else Mode.Keys }
+            if (!mine || lafz.speech.phase.value == Phase.Idle) { visit = false; mode = if (lafz.store.settings.value.voiceFirst && !secret && page != Board.Pad) Mode.Voice else Mode.Keys }
         }
         typist.open(info, unlogged, secret)
         arrange()
@@ -134,8 +137,8 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, 
         frame = f ?: return
         val s = lafz.store.settings.value
         val board = if (page == Board.Latin && s.hindiKeys && !s.hindiByRoman) Board.Hindi else page
-        val what = listOf(board, typist.shift, typist.own && board == Board.Hindi, s.hindiKeys, s.numberRow && !f.flat)
-        if (what != laid) { laid = what; rows = Layouts.rows(board, typist.shift, typist.own, s.hindiKeys, s.numberRow && !f.flat) }
+        val what = listOf(board, typist.shift, typist.own && board == Board.Hindi, s.hindiKeys, s.hindiByRoman, s.numberRow && !f.flat)
+        if (what != laid) { laid = what; rows = Layouts.rows(board, typist.shift, typist.own, s.hindiKeys, s.hindiByRoman, s.numberRow && !f.flat) }
         val v = keys ?: return
         v.visibility = if (mode == Mode.Keys) View.VISIBLE else View.GONE
         v.show(KeysView.Look(rows, f.ink, typist.shift, action, f.top, f.bottom, s.glide && board == Board.Latin && !secret, !secret))
@@ -159,13 +162,14 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, 
             Kind.Enter -> enter()
             Kind.Shift -> when (page) { Board.Symbols -> page = Board.More; Board.More -> page = Board.Symbols; else -> typist.shift() }
             Kind.Pages -> page = if (page == Board.Latin) Board.Symbols else Board.Latin
-            Kind.Globe -> if (long) picker() else otherKeyboard()
-            Kind.Lang -> {
-                val s = lafz.store
-                if (long) { s.change { it.copy(hindiKeys = true, hindiByRoman = !it.hindiByRoman) }; note = Note(if (s.settings.value.hindiByRoman) "Type Hindi in English letters: namaste becomes नमस्ते" else "Hindi letters on the keys") }
-                else s.change { it.copy(hindiKeys = !it.hindiKeys) }
+            Kind.Globe -> if (long || page == Board.Pad) picker() else {
+                lafz.store.change { it.copy(hindiKeys = !it.hindiKeys) }
+                if (page != Board.Latin) page = Board.Latin
+                // told a few times, then known
+                if (told++ < 2) note = Note("Hold the globe for your other keyboards")
                 typist.again()
             }
+            Kind.Comma -> if (long) mode = Mode.Emoji else char(",")
             else -> {}
         }
         arrange()
@@ -207,7 +211,7 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, 
         val at = field
         val keep = !unlogged
         typist.enter()
-        return lafz.speech.start(place) { r ->
+        return lafz.speech.start(this, place) { r ->
             when {
                 r.problem != null -> { feel(Feel.Problem); note = Note(r.problem) }
                 r.text.isEmpty() -> { feel(Feel.Problem); note = Note("I didn't hear any words. Try again, a little closer.") }
@@ -225,7 +229,7 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, 
     /** The leaf in the strip was tapped: there is a whole panel to talk to. */
     fun visitVoice() { visit = true; mode = Mode.Voice }
     fun drop() { feel(Feel.Drop); lafz.speech.cancel(); if (visit) { visit = false; mode = Mode.Keys } }
-    fun toKeys() { if (lafz.speech.phase.value is Phase.Listening) lafz.speech.stop(); visit = false; mode = Mode.Keys }
+    fun toKeys() { if (mine && lafz.speech.phase.value is Phase.Listening) lafz.speech.stop(); visit = false; mode = Mode.Keys }
 
     /** The whole text, or the part that is selected, in another language; "auto" puts it right in its own. */
     fun convert(to: String) {

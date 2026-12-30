@@ -26,10 +26,15 @@ data class Settings(
     /** Hindi is typed in English letters and becomes Devanagari. */
     val hindiByRoman: Boolean = false,
     val numberRow: Boolean = false,
+    val height: Height = Height.Normal,
     val correct: Boolean = true,
     val glide: Boolean = true,
     val sound: Boolean = false,
-    val bubble: Boolean = true,
+    /** How the user wants to use Lafz: as the keyboard, as the bubble, or both. Null in settings from before this was asked. */
+    val keys: Boolean? = null,
+    val bubble: Boolean = false,
+    /** The bubble's service was on when it was last looked at. */
+    val served: Boolean = false,
     val bubbleSize: Float = .4f,
     val bubbleSolid: Float = 1f,
     val bubbleRight: Boolean = true,
@@ -42,6 +47,7 @@ data class Settings(
         .put("words", words.json()).put("snippets", snippets.json()).toString()
 }
 enum class Touch(val label: String, val scale: Float) { Off("Off", 0f), Soft("Soft", .5f), Full("Strong", 1f) }
+enum class Height(val label: String, val row: Int) { Low("Low", 52), Normal("Normal", 58), High("High", 64) }
 enum class Theme(val label: String) { Cream("Cream"), Dark("Forest"), System("As phone") }
 data class Said(val at: Long, val text: String, val words: Int, val seconds: Float)
 data class History(val items: List<Said> = emptyList(), val words: Long = 0, val seconds: Double = 0.0)
@@ -63,8 +69,8 @@ class Store(ctx: Context) {
             Touch.entries.find { it.name == j.optString("touch") } ?: Touch.Full,
             j.optBoolean("history", true), j.optBoolean("setupDone"),
             Theme.entries.find { it.name == j.optString("theme") } ?: Theme.Cream,
-            j.optBoolean("voiceFirst"), j.optBoolean("hindiKeys"), j.optBoolean("hindiByRoman"), j.optBoolean("numberRow"), j.optBoolean("correct", true), j.optBoolean("glide", true), j.optBoolean("sound"),
-            j.optBoolean("bubble", true), j.optDouble("bubbleSize", .4).toFloat(), j.optDouble("bubbleSolid", 1.0).toFloat(), j.optBoolean("bubbleRight", true), j.optDouble("bubbleY", -1.0).toFloat(),
+            j.optBoolean("voiceFirst"), j.optBoolean("hindiKeys"), j.optBoolean("hindiByRoman"), j.optBoolean("numberRow"), Height.entries.find { it.name == j.optString("height") } ?: Height.Normal, j.optBoolean("correct", true), j.optBoolean("glide", true), j.optBoolean("sound"),
+            if (j.has("keys")) j.getBoolean("keys") else null, j.optBoolean("bubble"), j.optBoolean("served"), j.optDouble("bubbleSize", .4).toFloat(), j.optDouble("bubbleSolid", 1.0).toFloat(), j.optBoolean("bubbleRight", true), j.optDouble("bubbleY", -1.0).toFloat(),
             j.optString("emoji").split(' ').filter { it.isNotEmpty() },
         )
     })
@@ -97,7 +103,7 @@ class Store(ctx: Context) {
             JSONObject().put("script", s.script).put("tones", JSONObject().also { t -> s.tones.forEach { (p, v) -> t.put(p.name, v) } })
                 .put("words", s.words.json()).put("snippets", s.snippets.json()).put("touch", s.touch.name).put("history", s.history).put("setupDone", s.setupDone)
                 .put("theme", s.theme.name).put("voiceFirst", s.voiceFirst).put("hindiKeys", s.hindiKeys).put("hindiByRoman", s.hindiByRoman).put("numberRow", s.numberRow).put("correct", s.correct).put("glide", s.glide).put("sound", s.sound)
-                .put("bubble", s.bubble).put("bubbleSize", s.bubbleSize.toDouble()).put("bubbleSolid", s.bubbleSolid.toDouble()).put("bubbleRight", s.bubbleRight).put("bubbleY", s.bubbleY.toDouble()).put("emoji", s.emoji.joinToString(" "))
+                .put("keys", s.keys).put("bubble", s.bubble).put("served", s.served).put("height", s.height.name).put("bubbleSize", s.bubbleSize.toDouble()).put("bubbleSolid", s.bubbleSolid.toDouble()).put("bubbleRight", s.bubbleRight).put("bubbleY", s.bubbleY.toDouble()).put("emoji", s.emoji.joinToString(" "))
         }
     }
 

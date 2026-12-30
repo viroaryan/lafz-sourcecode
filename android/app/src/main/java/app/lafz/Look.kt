@@ -53,15 +53,15 @@ import androidx.compose.ui.unit.sp
 @Immutable
 class Ink(
     val dark: Boolean, val paper: Color, val wash: Color, val sheet: Color, val leaf: Color, val tint: Color, val ink: Color, val text: Color, val soft: Color,
-    val accent: Color, val rule: Color, val board: Color, val key: Color, val fn: Color, val edge: Color, val clay: Color,
+    val accent: Color, val rule: Color, val board: Color, val key: Color, val fn: Color, val clay: Color,
 )
 val Cream = Ink(
     false, Color(0xFFFBF7EA), Color(0xFFF3EDDA), Color(0xFFFFFDF6), Color(0xFFBFDD9C), Color(0xFFE5F1D3), Color(0xFF21402B), Color(0xFF24392B), Color(0xFF5F6D59),
-    Color(0xFF3E7B4F), Color(0xFFE2DBC5), Color(0xFFF1EBD9), Color(0xFFFFFDF6), Color(0xFFDDEBC8), Color(0xFFD5CDB4), Color(0xFFAC4A28),
+    Color(0xFF3E7B4F), Color(0xFFE2DBC5), Color(0xFFE9EFDC), Color(0xFFFFFFFF), Color(0xFFD0E2B9), Color(0xFFAC4A28),
 )
 val Forest = Ink(
     true, Color(0xFF15221B), Color(0xFF1D2D24), Color(0xFF22352A), Color(0xFF9CC77A), Color(0xFF26392D), Color(0xFFDCEDC6), Color(0xFFEEF2E2), Color(0xFFA6B6A0),
-    Color(0xFFA9D388), Color(0xFF35493C), Color(0xFF111C16), Color(0xFF2A3E32), Color(0xFF1D2D24), Color(0xFF0A120D), Color(0xFFEDA283),
+    Color(0xFFA9D388), Color(0xFF35493C), Color(0xFF17211B), Color(0xFF323F37), Color(0xFF48604F), Color(0xFFEDA283),
 )
 /** What is written on [Ink.leaf], in either theme. */
 val OnLeaf = Color(0xFF1C3826)
@@ -88,7 +88,7 @@ private val body = anek(420, 100f)
 private val strong = anek(620, 100f)
 
 enum class Type(val font: FontFamily, val size: Int, val line: Int) {
-    Display(eczar(500), 38, 43), Title(eczar(500), 31, 37), Head(eczar(560), 21, 27), Lead(body, 18, 26), Body(body, 17, 25), Strong(strong, 17, 24), Small(body, 15, 21), Tiny(body, 13, 17), Brand(eczar(600), 25, 30);
+    Display(eczar(500), 38, 43), Title(eczar(500), 31, 37), Head(eczar(560), 21, 27), Lead(body, 18, 26), Body(body, 17, 25), Strong(strong, 17, 24), Small(body, 15, 21), Tiny(body, 13, 17), Word(FontFamily.SansSerif, 17, 23), Brand(eczar(600), 25, 30);
     fun style(color: Color, align: TextAlign = TextAlign.Start) = TextStyle(
         color, size.sp, fontFamily = font, lineHeight = line.sp, textAlign = align,
         // Anek leaves room above for matras; without them its letters look too high in a button

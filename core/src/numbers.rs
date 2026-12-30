@@ -112,6 +112,34 @@ fn spoken(ts: &[Tok], i: usize) -> Option<(usize, u64, bool)> {
     (n > 0).then(|| (n, total + cur, units > 1 || total + cur >= 11))
 }
 
+/// "nine eight seven six five…": a telephone number, said digit by digit.
+fn call_numbers(ts: &mut Vec<Tok>) {
+    let one = |t: &Tok| { let k = t.key(); look(EN, &k).or_else(|| look(HI, &k)).filter(|v| *v < 10).or_else(|| (k.len() == 1).then(|| k.parse().ok()).flatten()) };
+    let mut i = 0;
+    while i < ts.len() {
+        let (mut s, mut n, mut said) = (String::new(), 0, 0);
+        while let Some(t) = ts.get(i + n) {
+            let times = match t.key().as_str() { "double" | "डबल" => 2, "triple" | "ट्रिपल" => 3, _ => 1 };
+            let Some(v) = (if times > 1 { ts.get(i + n + 1) } else { Some(t) }).and_then(one) else { break };
+            s.push_str(&v.to_string().repeat(times));
+            n += if times > 1 { 2 } else { 1 };
+            said += 1;
+            if !ts[i + n - 1].post.is_empty() {
+                break;
+            }
+        }
+        // one two three four five is counting
+        let b = s.as_bytes();
+        if said >= 5 && b.len() >= 6 && !b.windows(2).all(|w| w[1] == w[0] + 1) {
+            merge(ts, i, n, s);
+        }
+        i += n.max(1);
+        if n > 1 && said < 5 {
+            i -= n - 1;
+        }
+    }
+}
+
 fn merge(ts: &mut Vec<Tok>, i: usize, n: usize, core: String) {
     let post = ts[i + n - 1].post.clone();
     ts.drain(i + 1..i + n);
@@ -124,6 +152,14 @@ pub fn run(ts: &mut Vec<Tok>, indian: bool) {
     for t in ts.iter_mut() {
         if t.core.chars().any(|c| ('०'..='९').contains(&c)) {
             t.core = t.core.chars().map(|c| if ('०'..='९').contains(&c) { (b'0' + (c as u32 - '०' as u32) as u8) as char } else { c }).collect();
+        }
+    }
+    call_numbers(ts);
+    for t in ts.iter_mut() {
+        // the recognizer swallows one of three zeros: 50,00 was 50,000
+        let g: Vec<&str> = t.core.split(',').collect();
+        if g.len() > 1 && g[g.len() - 1] == "00" && g.iter().all(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit())) && g[0].len() <= 3 {
+            t.core.push('0');
         }
     }
     // quarter times: सवा, साढ़े, पौने + hour + बजे

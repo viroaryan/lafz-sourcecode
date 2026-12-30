@@ -24,8 +24,23 @@ fn main() {
         let mut d = e.start(script, &[]).unwrap();
         // as from a microphone, except that the time between chunks is not waited for
         let t = Instant::now();
-        for c in x.chunks(1600) {
+        let (mut looks, mut slow) = (0, std::time::Duration::ZERO);
+        let show = std::env::var("LIVE").is_ok();
+        for (i, c) in x.chunks(320).enumerate() {
+            // LIVE=1: at the pace of a microphone, with the words as they appear
+            if show {
+                std::thread::sleep(std::time::Duration::from_millis(i as u64 * 20).saturating_sub(t.elapsed()));
+            }
             d.push(c);
+            let t1 = Instant::now();
+            if let Some(g) = show.then(|| d.glance()).flatten() {
+                looks += 1;
+                slow += t1.elapsed();
+                println!("   {:.1}s +{}ms [{}] {}", i as f32 / 50.0, t1.elapsed().as_millis(), g.done, g.open);
+            }
+        }
+        if show {
+            println!("   {looks} looks, {} ms", slow.as_millis());
         }
         let live = t.elapsed();
         let t = Instant::now();

@@ -13,6 +13,9 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -52,10 +55,15 @@ class Speech(private val ctx: Context, private val store: Store) {
     private val _phase = MutableStateFlow<Phase>(Phase.Idle)
     val phase: StateFlow<Phase> = _phase
     val levels = Levels()
+    private val _live = MutableStateFlow("")
+    /** What was said so far, as it will be written; it can still change. */
+    val live: StateFlow<String> = _live
+    /** Who is listening: the keyboard, the bubble or the app. */
+    var owner by mutableStateOf<Any?>(null); private set
     private val main = Handler(Looper.getMainLooper())
     private val engine = Executors.newSingleThreadExecutor { Thread(it, "lafz-engine").apply { priority = Thread.MAX_PRIORITY } }
     private var loaded = false // engine thread only
-    private var live: Session? = null
+    private var session: Session? = null
 
     /** @param text empty when no words were heard. @param wait ms from letting go to the text. */
     class Result(val text: String, val seconds: Float, val wait: Long, val problem: String? = null)
@@ -94,11 +102,12 @@ class Speech(private val ctx: Context, private val store: Store) {
         }
     }
 
-    fun start(place: Place, done: (Result) -> Unit): Boolean {
-        if (live != null || _phase.value != Phase.Idle) return false
+    fun start(by: Any, place: Place, done: (Result) -> Unit): Boolean {
+        if (session != null || _phase.value != Phase.Idle) return false
         val s = Session(store.settings.value.want(place), done)
-        live = s
-        levels.clear()
+        session = s
+        owner = by
+        levels.clear(); _live.value = ""
         _phase.value = Phase.Listening(false, SystemClock.uptimeMillis())
         Thread({ record(s) }, "lafz-mic").apply { priority = Thread.MAX_PRIORITY }.start()
         engine.execute { hear(s) }
@@ -108,14 +117,14 @@ class Speech(private val ctx: Context, private val store: Store) {
     }
     fun byItself() { (_phase.value as? Phase.Listening)?.let { _phase.value = it.copy(byItself = true) } }
     fun stop() {
-        val s = live ?: return
+        val s = session ?: return
         s.stopAt = SystemClock.uptimeMillis()
         _phase.value = Phase.Writing
     }
     fun cancel() {
-        live?.dropped = true
-        live = null
-        _phase.value = Phase.Idle
+        session?.dropped = true
+        session = null
+        _phase.value = Phase.Idle; _live.value = ""
     }
 
     private fun record(s: Session) {
@@ -133,7 +142,7 @@ class Speech(private val ctx: Context, private val store: Store) {
                 val now = SystemClock.uptimeMillis()
                 // the end of the last word comes after the finger lifts
                 if (s.stopAt > 0 && now > s.stopAt + 180) break
-                if (now > end) { main.post { if (live === s && s.stopAt == 0L) stop() } }
+                if (now > end) { main.post { if (session === s && s.stopAt == 0L) stop() } }
                 val k = src.read(buf)
                 if (k < 0) throw IllegalStateException("The microphone stopped.")
                 if (k == 0) continue
@@ -164,7 +173,10 @@ class Speech(private val ctx: Context, private val store: Store) {
                 val x = s.sound.take()
                 if (x === END) break
                 if (behind == 0 && s.stopAt > 0) behind = s.sound.size + 1
-                if (!s.dropped) Native.push(x, x.size)
+                if (s.dropped) continue
+                Native.push(x, x.size)
+                // only when the listening has caught up: the text at the end must not wait for the one in between
+                if (s.stopAt == 0L && s.sound.size < 4) Native.glance(s.want)?.let { t -> main.post { if (session === s) _live.value = t } }
             }
             if (s.dropped) return Native.cancel()
             val caught = SystemClock.uptimeMillis() - s.stopAt
@@ -179,10 +191,10 @@ class Speech(private val ctx: Context, private val store: Store) {
     }
     private fun problem(s: Session, text: String) { main.post { end(s, Result("", 0f, 0, text)) } }
     private fun end(s: Session, r: Result) {
-        if (live !== s) return
+        if (session !== s) return
         s.dropped = true
-        live = null
-        _phase.value = Phase.Idle
+        session = null
+        _phase.value = Phase.Idle; _live.value = ""
         s.done(r)
     }
 

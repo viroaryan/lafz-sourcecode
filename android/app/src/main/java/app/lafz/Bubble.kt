@@ -1,10 +1,12 @@
 package app.lafz
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -40,6 +42,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,10 +54,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 /**
@@ -76,16 +81,35 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
     private var over by mutableStateOf(false) // the target
     private var held by mutableStateOf(false)
     private var note by mutableStateOf<Note?>(null)
-    private var snoozed = 0L
     private var keyboardTop = 0
 
     override fun onCreate() { super.onCreate(); saved.performRestore(null); life.currentState = Lifecycle.State.CREATED }
-    override fun onServiceConnected() { on = true; life.currentState = Lifecycle.State.RESUMED; if (view == null) make(View.GONE); soon() }
-    override fun onUnbind(i: Intent?): Boolean { on = false; close(); return super.onUnbind(i) }
-    override fun onDestroy() { on = false; close(); life.currentState = Lifecycle.State.DESTROYED; super.onDestroy() }
+    override fun onServiceConnected() {
+        on = true; snoozed = 0
+        // some phones keep the settings of an older version of the app, and with them no sight of the keyboard
+        try { serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or if (Build.VERSION.SDK_INT >= 33) AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR else 0 } } catch (_: Exception) {}
+        // turned on just now, from wherever: then it is wanted
+        if (!lafz.store.settings.value.served) lafz.store.change { it.copy(served = true, bubble = it.bubble || it.keys != null || !it.setupDone) }
+        val first = life.currentState != Lifecycle.State.RESUMED
+        life.currentState = Lifecycle.State.RESUMED
+        if (first) {
+            lifecycleScope.launch { lafz.speech.phase.collect { soon() } }
+            lifecycleScope.launch { lafz.store.settings.collect { soon() } }
+        }
+        if (view == null) make(View.GONE)
+        soon()
+    }
+    override fun onUnbind(i: Intent?): Boolean { gone(); return super.onUnbind(i) }
+    override fun onDestroy() { gone(); life.currentState = Lifecycle.State.DESTROYED; super.onDestroy() }
+    private fun gone() {
+        // the phone may take the service away in the middle of a sentence: the words are kept, not the open microphone
+        if (mine && lafz.speech.phase.value is Phase.Listening) lafz.speech.stop()
+        on = false; main.removeCallbacksAndMessages(null); waiting = false; close()
+        if (lafz.store.settings.value.served && !listed(this)) lafz.store.change { it.copy(served = false) }
+    }
     override fun onInterrupt() {}
     override fun onAccessibilityEvent(e: AccessibilityEvent) = soon()
-    override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); close(); soon() }
+    override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); slack = 0; levelled = 0; close(); soon() }
     @RequiresApi(33)
     override fun onCreateInputMethod() = object : InputMethod(this) {
         override fun onStartInput(a: EditorInfo, restarting: Boolean) { super.onStartInput(a, restarting); soon() }
@@ -94,33 +118,49 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
 
     private var waiting = false
     private val look = Runnable { waiting = false; look() }
+    /** Slow phones open the keyboard long after the last event about it, and some never tell: so look again. */
+    private val again = Runnable { look() }
     /** Not put off by further events: a screen that never rests must not keep the bubble away. */
-    private fun soon() { if (!waiting) { waiting = true; main.postDelayed(look, 70) } }
+    private fun soon() {
+        if (!waiting) { waiting = true; main.postDelayed(look, 70) }
+        main.removeCallbacks(again)
+        for (ms in longArrayOf(300, 800, 2000)) main.postDelayed(again, ms)
+    }
+    private val mine get() = lafz.speech.owner === this && lafz.speech.phase.value != Phase.Idle
     private fun look() {
-        val busy = lafz.speech.phase.value != Phase.Idle && view?.visibility == View.VISIBLE || held
+        if (!on) return
         val top = keyboard()
         if (top != null) keyboardTop = top
-        val want = busy || top != null && lafz.store.settings.value.bubble && SystemClock.uptimeMillis() > snoozed && !ours() && welcome()
+        val s = lafz.store.settings.value
+        val want = mine || held || lafz.speech.phase.value == Phase.Idle && s.bubble && top != null && System.currentTimeMillis() > snoozed && welcome()
         if (want) show() else hide()
     }
+    private val editor: EditorInfo? get() = if (Build.VERSION.SDK_INT >= 33) inputMethod?.takeIf { it.currentInputStarted }?.currentInputEditorInfo else null
+    private fun focused(): AccessibilityNodeInfo? = try { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (_: Exception) { null }
     /** Where the open keyboard begins, or null when none is open. */
     private fun keyboard(): Int? {
-        val w = try { windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } } catch (_: Exception) { null } ?: return null
-        val r = Rect().also(w::getBoundsInScreen); val h = resources.displayMetrics.heightPixels
-        if (r.height() < 80 * d) return null
-        return if (r.top < h / 4) (h * .56f).toInt() else r.top
+        val h = resources.displayMetrics.heightPixels
+        val all = try { windows } catch (_: Exception) { emptyList() }
+        val boxes = all.filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }.map { w -> Rect().also(w::getBoundsInScreen) }
+        val r = boxes.filter { it.height() >= 80 * d }.minByOrNull { it.top }
+        // over the whole screen, or floating high up: the bubble goes where keyboards usually begin
+        if (r != null) return if (r.top < h / 4) (h * .56f).toInt() else r.top
+        // phones that hide the keyboard's window, or its size, from us: then a text box in use has to do
+        if ((all.isEmpty() || boxes.any { it.isEmpty }) && (editor != null || focused()?.isEditable == true)) return (h * .56f).toInt()
+        return null
     }
-    private fun ours() = Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty().startsWith("$packageName/")
-    /** A place for text, and not for secrets. */
+    /** A place for words, and not for secrets. When an app does not say what its box is for, words are welcome. */
     private fun welcome(): Boolean {
-        val i = if (Build.VERSION.SDK_INT >= 33) inputMethod?.takeIf { it.currentInputStarted }?.currentInputEditorInfo else null
-        if (i != null) return text(i.inputType) && !private(i.packageName)
-        val n = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        return n.isEditable && !n.isPassword && (n.inputType == 0 || text(n.inputType)) && !private(n.packageName?.toString())
-    }
-    private fun text(t: Int): Boolean {
+        val i = editor
+        val n = if (i == null || i.inputType == 0) focused() else null
+        if (n?.isPassword == true || private(i?.packageName ?: n?.packageName?.toString() ?: front())) return false
+        val t = i?.inputType?.takeIf { it != 0 } ?: n?.inputType ?: 0
         val v = t and InputType.TYPE_MASK_VARIATION
-        return t and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT && v != InputType.TYPE_TEXT_VARIATION_PASSWORD && v != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD && v != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        return when (t and InputType.TYPE_MASK_CLASS) {
+            0 -> true
+            InputType.TYPE_CLASS_TEXT -> v != InputType.TYPE_TEXT_VARIATION_PASSWORD && v != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD && v != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            else -> false
+        }
     }
 
     // ---- the window
@@ -130,18 +170,47 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
 
     private fun show() {
         val s = lafz.store.settings.value
-        if (!held) {
-            spot.gravity = Gravity.TOP or if (s.bubbleRight) Gravity.RIGHT else Gravity.LEFT
+        if (!moving) {
+            // hung from its lower edge: when the words make it taller it grows upwards, and the buttons stay under the finger
+            spot.gravity = Gravity.BOTTOM or if (s.bubbleRight) Gravity.RIGHT else Gravity.LEFT
             spot.x = 0
             val h = resources.displayMetrics.heightPixels
-            spot.y = (if (s.bubbleY < 0) keyboardTop - (side(s) + 34 * d).toInt() else (s.bubbleY * h).toInt()).coerceIn((40 * d).toInt(), h - (90 * d).toInt())
-            spot.alpha = if (lafz.speech.phase.value == Phase.Idle && note == null) .35f + .65f * s.bubbleSolid else 1f
+            val top = (if (s.bubbleY < 0) keyboardTop - (side(s) + 34 * d).toInt() else (s.bubbleY * h).toInt())
+                // wherever it was put: never over the keys, also when the phone is turned
+                .coerceAtMost(keyboardTop - (side(s) + 18 * d).toInt()).coerceIn((24 * d).toInt(), h - (90 * d).toInt())
+            low = (top + side(s) + 24 * d).toInt().coerceAtLeast((view?.takeIf { it.isLaidOut }?.height ?: 0) + (24 * d).toInt())
+            spot.y = floor() - low + slack
+            spot.alpha = if (lafz.speech.phase.value == Phase.Idle && note == null) .45f + .55f * s.bubbleSolid else 1f
         }
         val v = view
         if (v != null) {
             if (v.visibility != View.VISIBLE) { v.visibility = View.VISIBLE; lafz.speech.warm() }
-            try { wm.updateViewLayout(v, spot) } catch (_: Exception) {}
+            try { wm.updateViewLayout(v, spot) } catch (_: Exception) { close(); make() }
         } else make()
+        main.removeCallbacks(check); main.postDelayed(check, 500)
+        main.removeCallbacks(level); main.postDelayed(level, 90)
+    }
+    /** Where its lower edge should be, and how far this phone puts it from there. */
+    private var low = 0
+    private var slack = 0
+    private var levelled = 0
+    private fun floor() = if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.height() else android.graphics.Point().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(it) }.y
+    /** Phones differ in what they count as the bottom of the screen. */
+    private val level = Runnable {
+        val v = view
+        if (v != null && !moving && levelled < 3 && v.visibility == View.VISIBLE && v.isAttachedToWindow && v.height > 0) {
+            val at = IntArray(2).also(v::getLocationOnScreen)
+            val off = at[1] + v.height - low
+            if (off > 2 || off < -2) { levelled++; slack += off; show() }
+        }
+    }
+    /** The finger is taking it somewhere. */
+    private var moving = false
+    private var mended = 0L
+    /** A window that some phones took away, or never drew, is made anew. */
+    private val check = Runnable {
+        val v = view; val now = SystemClock.uptimeMillis()
+        if (on && now > mended + 5000 && (v == null || v.visibility == View.VISIBLE && (!v.isAttachedToWindow || v.width == 0))) { mended = now; close(); soon() }
     }
     /** The window stays, out of sight, between keyboards: so the leaf is there the moment one opens. */
     private fun make(seen: Int = View.VISIBLE) {
@@ -168,9 +237,17 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
     /** Tap: talk hands-free. Hold: talk until the finger lifts. Drag: put it somewhere else, or away for a while. */
     @SuppressLint("ViewConstructor")
     private inner class Handle(ctx: Context) : FrameLayout(ctx) {
-        private var x0 = 0f; private var y0 = 0f; private var moving = false; private var talking = false
+        private var x0 = 0f; private var y0 = 0f; private var talking = false
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); if (oh > 0 && visibility == VISIBLE) main.postAtFrontOfQueue { if (view === this && !moving) show() } }
         private val hold = Runnable { if (begin()) talking = true }
         init { contentDescription = "Talk with Lafz"; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
+        private val here = IntArray(2)
+        /** For a moment after it has grown, the phone still counts touches from where it was: a tap on a button must not miss. */
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            getLocationOnScreen(here)
+            e.offsetLocation(e.rawX - here[0] - e.x, e.rawY - here[1] - e.y)
+            return super.dispatchTouchEvent(e)
+        }
         override fun onInterceptTouchEvent(e: MotionEvent) = lafz.speech.phase.value == Phase.Idle && note == null
         override fun performClick(): Boolean { super.performClick(); if (begin()) lafz.speech.byItself(); return true }
         override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -190,12 +267,12 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    main.removeCallbacks(hold); held = false
+                    main.removeCallbacks(hold); held = false; val dragged = moving; moving = false
                     val gone = e.actionMasked == MotionEvent.ACTION_CANCEL
                     when {
                         talking -> if (gone) { lafz.haptics.play(Feel.Drop); lafz.speech.cancel(); settle() } else { lafz.haptics.play(Feel.Close); lafz.speech.stop() }
-                        moving && over && !gone -> { snoozed = SystemClock.uptimeMillis() + 10 * 60_000; lafz.haptics.play(Feel.Drop); hide() }
-                        moving -> {
+                        dragged && over && !gone -> { snoozed = System.currentTimeMillis() + 10 * 60_000; lafz.haptics.play(Feel.Drop); hide() }
+                        dragged -> {
                             val h = resources.displayMetrics.heightPixels
                             lafz.store.change { it.copy(bubbleRight = x > resources.displayMetrics.widthPixels / 2, bubbleY = ((y - height / 2) / h).coerceIn(.03f, .9f)) }
                             lafz.haptics.play(Feel.Key); drop(); show()
@@ -227,15 +304,20 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
     private fun Face() {
         val c = LocalInk.current
         val s by lafz.store.settings.collectAsState()
-        val phase by lafz.speech.phase.collectAsPhase()
+        val all by lafz.speech.phase.collectAsPhase()
+        val phase = if (lafz.speech.owner === this) all else Phase.Idle
         val now = when { phase is Phase.Listening -> 1; phase == Phase.Writing -> 2; note != null -> 3; else -> 0 }
         Box(Modifier.padding(horizontal = 5.dp, vertical = 12.dp)) {
             AnimatedContent(now, transitionSpec = { ((fadeIn(tween(140)) + scaleIn(spring(.7f, 500f), .85f)) togetherWith fadeOut(tween(70))).using(SizeTransform(false) { _, _ -> tween(0) }) }, contentAlignment = if (s.bubbleRight) Alignment.CenterEnd else Alignment.CenterStart, label = "face") { w ->
                 when (w) {
-                    1 -> Pill {
-                        Round(Mark.Close, "Throw away", false) { lafz.haptics.play(Feel.Drop); lafz.speech.cancel(); settle() }
-                        Waves(phase, lafz.speech.levels, Modifier.size(112.dp, 34.dp), 7.dp)
-                        Round(Mark.Check, "Finish and write", true) { lafz.haptics.play(Feel.Close); lafz.speech.stop() }
+                    1 -> Column(Modifier.padding(horizontal = 3.dp).shadow(8.dp, RoundedCornerShape(27.dp)).clip(RoundedCornerShape(27.dp)).background(c.sheet).width(IntrinsicSize.Max)) {
+                        val said by lafz.speech.live.collectAsState()
+                        if (said.isNotEmpty()) Live(said, Type.Body, Modifier.padding(18.dp, 14.dp, 18.dp, 4.dp).widthIn(236.dp, 268.dp).heightIn(max = 104.dp))
+                        Row(Modifier.fillMaxWidth().padding(5.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            Round(Mark.Close, "Throw away", false) { lafz.haptics.play(Feel.Drop); lafz.speech.cancel(); settle() }
+                            Waves(phase, lafz.speech.levels, Modifier.weight(1f).widthIn(min = 112.dp).height(34.dp), 7.dp)
+                            Round(Mark.Check, "Finish and write", true) { lafz.haptics.play(Feel.Close); lafz.speech.stop() }
+                        }
                     }
                     2 -> Pill { Waves(phase, lafz.speech.levels, Modifier.padding(horizontal = 12.dp).size(90.dp, 34.dp), 7.dp) }
                     3 -> note?.let { n -> Pill {
@@ -279,25 +361,30 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
         note = null
         val pkg = app()
         val keep = Build.VERSION.SDK_INT < 33 || (inputMethod?.currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
-        return lafz.speech.start(Place.of(pkg)) { r ->
+        return lafz.speech.start(this, Place.of(pkg)) { r ->
             when {
                 r.problem != null -> { lafz.haptics.play(Feel.Problem); tell(Note(r.problem)) }
                 r.text.isEmpty() -> { lafz.haptics.play(Feel.Problem); tell(Note("I didn't hear any words."), 2500) }
                 else -> {
                     lafz.store.add(r.text, r.seconds, keep)
+                    if (!on) return@start
                     // another app, or a password, may be in front by now
-                    val undo = if (app() == pkg && welcome()) put(r.text) else null
+                    val here = app() == pkg && welcome()
+                    val undo = if (here) put(r.text) else null
                     if (undo != null) { lafz.haptics.play(Feel.Done); tell(Note("Written", "Undo") { undo(); settle() }) }
                     else {
                         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Lafz", r.text))
-                        lafz.haptics.play(Feel.Problem); tell(Note("Copied. Press the text box and choose Paste."), 6000)
+                        // boxes that take no text from us often still take a paste
+                        if (here && focused()?.performAction(AccessibilityNodeInfo.ACTION_PASTE) == true) { lafz.haptics.play(Feel.Done); tell(Note("Written")) }
+                        else { lafz.haptics.play(Feel.Problem); tell(Note("Copied. Press the text box and choose Paste."), 6000) }
                     }
                 }
             }
         }.also { if (it) { lafz.haptics.play(Feel.Open); show() } }
     }
 
-    private fun app() = (if (Build.VERSION.SDK_INT >= 33) inputMethod?.takeIf { it.currentInputStarted }?.currentInputEditorInfo?.packageName else null) ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.packageName?.toString()
+    private fun app() = editor?.packageName ?: focused()?.packageName?.toString() ?: front()
+    private fun front() = try { rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
 
     /** Writes into the text box in use. How to take it back, or null when there was no way in. */
     private fun put(text: String): (() -> Unit)? {
@@ -314,7 +401,7 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
                 }
             }
         }
-        val n = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: return null
+        val n = focused()?.takeIf { it.isEditable } ?: return null
         val was = if (n.isShowingHintText) "" else n.text?.toString().orEmpty()
         val a = n.textSelectionStart.let { if (it < 0 || it > was.length) was.length else it }; val b = n.textSelectionEnd.coerceIn(a, was.length)
         val out = spaced(was.getOrNull(a - 1))
@@ -328,10 +415,17 @@ class Bubble : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
     }
 
     companion object {
-        /** The user has turned it on in the phone's settings. */
+        /** It runs right now. */
         var on by mutableStateOf(false); private set
-        private val PRIVATE = listOf("bank", "paisa", "paytm", "phonepe", "upiapp", "bhim", "mobikwik", "freecharge", "com.sbi", "yono", "icici", "hdfc", "axis", "kotak", "cred", "wallet", "paypal", "payment",
-            "bitwarden", "lastpass", "onepassword", "1password", "keepass", "dashlane", "enpass", "authenticator", "zerodha", "groww", "upstox")
-        private fun private(p: String?) = p != null && PRIVATE.any { it in p.lowercase() }
+        /** Put away by the user until then (clock time). */
+        var snoozed by mutableLongStateOf(0L); private set
+        fun wake() { snoozed = 0 }
+        /** The user has turned it on in the phone's settings; the phone may have stopped it all the same. */
+        fun listed(ctx: Context) = Secure.getString(ctx.contentResolver, Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').any { ComponentName.unflattenFromString(it) == ComponentName(ctx, Bubble::class.java) }
+
+        /** Parts of names that only banks, payment apps and password keepers have. */
+        private val PRIVATE = listOf("bank", "nbu.paisa", "paytm", "phonepe", "upiapp", "mobikwik", "freecharge", "com.sbi.", "icici", "hdfc", "com.axis.", "kotak", "dreamplug", "paypal",
+            "bitwarden", "lastpass", "onepassword", "1password", "keepass", "dashlane", "enpass", "authenticator", "zerodha", "nextbillion.groww", "upstox")
+        private fun private(p: String?) = p != null && "$p.".lowercase().let { n -> PRIVATE.any { it in n } }
     }
 }

@@ -1,6 +1,7 @@
 package app.lafz
 
-enum class Kind { Char, Shift, Erase, Pages, Globe, Lang, Space, Enter }
+/** [Kind.Globe]: the other language, or held the other keyboards. [Kind.Comma]: held, emoji. */
+enum class Kind { Char, Shift, Erase, Pages, Globe, Space, Enter, Comma }
 
 /** One key. [w] in tenths of the keyboard's width units. [more]: what a long press offers, first the most likely. */
 class Cap(val text: String, val w: Float = 1f, val kind: Kind = Kind.Char, val more: List<String> = emptyList(), val hint: String = "", val say: String = text, val gap: Float = 0f)
@@ -15,10 +16,10 @@ object Layouts {
 
     private fun letters(s: String, up: Boolean, digits: Boolean): List<Cap> = s.mapIndexed { i, ch ->
         val top = s.length == 10
-        val hint = if (top) (if (digits) "" else ((i + 1) % 10).toString()) else HINTS[ch].orEmpty()
+        val held = if (top) (if (digits) "" else ((i + 1) % 10).toString()) else HINTS[ch].orEmpty()
         val k = ch.toString()
-        val more = (listOf(hint) + ACCENTS[k].orEmpty().split(' ').drop(1)).filter { it.isNotEmpty() }.map { if (up) it.uppercase() else it }
-        Cap(if (up) k.uppercase() else k, more = more, hint = hint, say = if (up) "Capital $k" else k)
+        val more = (listOf(held) + ACCENTS[k].orEmpty().split(' ').drop(1)).filter { it.isNotEmpty() }.map { if (up) it.uppercase() else it }
+        Cap(if (up) k.uppercase() else k, more = more, hint = if (top) held else "", say = if (up) "Capital $k" else k)
     }
 
     private const val H1 = "ौ ै ा ी ू ब ह ग द ज ड"; private const val H1S = "औ ऐ आ ई ऊ भ ङ घ ध झ ढ"
@@ -40,15 +41,15 @@ object Layouts {
     private fun row(s: String) = s.split(' ').map { Cap(it, more = SYM[it].orEmpty().split(' ').filter(String::isNotEmpty)) }
     private val SYM = mapOf("1" to "१ ¹ ½ ¼", "2" to "२ ² ⅔", "3" to "३ ³ ¾", "4" to "४", "5" to "५", "6" to "६", "7" to "७", "8" to "८", "9" to "९", "0" to "० °", "₹" to "$ € £ ¥", "-" to "– — ·", "(" to "[ { <", ")" to "] } >", "\"" to "“ ” «", "'" to "‘ ’", "!" to "¡", "?" to "¿", "/" to "\\ ÷", "*" to "★ • ×", "+" to "±", "&" to "§", "." to "…", "=" to "≈ ≠", "%" to "‰")
 
-    fun rows(b: Board, shift: Shift, own: Boolean, hindi: Boolean, numbers: Boolean): List<List<Cap>> {
+    fun rows(b: Board, shift: Shift, own: Boolean, hindi: Boolean, roman: Boolean, numbers: Boolean): List<List<Cap>> {
         val up = shift != Shift.Off
         val digits = row("1 2 3 4 5 6 7 8 9 0")
         val shiftKey = Cap("", 1.5f, Kind.Shift, say = "Shift")
         val erase = Cap("", 1.5f, Kind.Erase, say = "Delete")
         val stop = if (hindi) Cap("।", more = listOf(".", "?", "!", ",", ":", "॥")) else Cap(".", more = listOf("?", "!", ",", ":", ";", "'", "…"))
         fun bottom(page: String) = listOf(
-            Cap(page, 1.4f, Kind.Pages, say = if (page == "ABC") "Letters" else "Symbols"), Cap("", 1f, Kind.Globe, say = "Other keyboard"), Cap(if (hindi) "हि" else "EN", 1f, Kind.Lang, say = if (hindi) "Type English" else "Type Hindi"),
-            Cap(",", .95f, more = listOf("?", "!", "'", "\"", "@", "-")), Cap(if (hindi) "हिन्दी" else "English", 3.2f, Kind.Space, say = "Space"), Cap(stop.text, .95f, more = stop.more, say = "Full stop"), Cap("", 1.5f, Kind.Enter, say = "Enter"),
+            Cap(page, 1.5f, Kind.Pages, say = if (page == "ABC") "Letters" else "Symbols"), Cap(",", 1f, Kind.Comma, say = "Comma"), Cap("", 1f, Kind.Globe, say = if (hindi) "Type English" else "Type Hindi"),
+            Cap(if (hindi) (if (roman) "हिन्दी (abc)" else "हिन्दी") else "English", 4f, Kind.Space, say = "Space"), Cap(stop.text, 1f, more = stop.more, say = "Full stop"), Cap("", 1.5f, Kind.Enter, say = "Enter"),
         )
         val main = when (b) {
             Board.Latin -> listOf(letters("qwertyuiop", up, numbers), letters("asdfghjkl", up, numbers).mapIndexed { i, c -> if (i == 0) Cap(c.text, 1f, c.kind, c.more, c.hint, c.say, .5f) else c }, listOf(shiftKey) + letters("zxcvbnm", up, numbers) + erase, bottom("?123"))
